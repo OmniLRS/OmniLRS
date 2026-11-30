@@ -267,6 +267,12 @@ class DEMSampler:
         Initialize the buffers used by Warp to accelerate the operations.
         """
 
+        self.dem_cpu_wp = wp.array(
+            self.dem.ravel(),
+            dtype=float,
+            device="cpu",
+            copy=False,
+        )
         if self.acceleration_mode == "hybrid":
             self.initialize_warp_buffers_hybrid_mode()
         elif self.acceleration_mode == "gpu":
@@ -278,25 +284,21 @@ class DEMSampler:
         """
         Update the DEM buffer.
 
-        This method should only be called in GPU mode. In hybrid mode,
-        warp is using a reference to the DEM data, so there is no need to update it.
+        In GPU mode, copies the DEM to the GPU again. In hybrid mode it does nothing:
+        the sampler reads the DEM array in system memory directly (no copy), so it already
+        sees every change.
         """
 
         if self.acceleration_mode == "gpu":
             with wp.ScopedTimer("update DEM data", active=self.profiling):
-                self.dem_wp.assign(self.dem.flatten())
+                self.dem_wp.assign(self.dem.ravel())
 
     def initialize_warp_buffers_hybrid_mode(self) -> None:
         """
         Initialize the buffers used by Warp to accelerate the operations in the "hybrid" mode.
         """
 
-        self.dem_wp = wp.array(
-            self.dem,
-            dtype=float,
-            device="cpu",
-            copy=False,
-        )
+        self.dem_wp = self.dem_cpu_wp
         self.points_wp = wp.array(self.points[:, :2], dtype=wp.vec2f, device="cuda")
         self.x_wp = wp.zeros((self.points.shape[0]), dtype=float, device="cuda")
         self.y_wp = wp.zeros((self.points.shape[0]), dtype=float, device="cuda")
@@ -323,7 +325,7 @@ class DEMSampler:
         Initialize the buffers used by Warp to accelerate the operations in the "gpu" mode.
         """
 
-        self.dem_wp = wp.array(self.dem.flatten(), dtype=float, device="cuda")
+        self.dem_wp = wp.array(self.dem.ravel(), dtype=float, device="cuda")
         self.points_wp = wp.array(self.points[:, :2], dtype=wp.vec2f, device="cuda")
         self.x_wp = wp.zeros((self.points.shape[0]), dtype=float, device="cuda")
         self.y_wp = wp.zeros((self.points.shape[0]), dtype=float, device="cuda")
@@ -611,7 +613,7 @@ class DEMSampler:
                     kernel=_get_values_wp_2x2,
                     dim=x.shape[0],
                     inputs=[
-                        self.dem_wp.flatten(),
+                        self.dem_cpu_wp,
                         self.dem_shape_wp,
                         x_wp,
                         y_wp,

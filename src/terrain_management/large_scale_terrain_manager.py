@@ -207,9 +207,8 @@ class LargeScaleTerrainManager:
 
             # Update the high resolution DEM
             # hr_dem_updated = self.map_manager.update_hr_dem(global_coordinates)
-            self.map_manager.hr_dem_gen.update_terrain_data_blocking(global_corrected_coordinates)
-            # if the DEM was updated, the high DEM inside the warp buffer of the nested clipmap manager
-            # needs to be updated as well.
+            if self.map_manager.hr_dem_gen.update_terrain_data_blocking(global_corrected_coordinates):
+                self.nested_clipmap_manager.update_fine_DEM_buffer()
 
             # self.mesh_position = (
             #    self.mesh_position[0] + delta[0],
