@@ -210,6 +210,13 @@ class NestedGeometryClipmapManager:
         self.fine_clipmap_manager.update_geoclipmap(position_fine, mesh_position)
         self.coarse_clipmap_manager.update_geoclipmap(position_coarse, mesh_position)
 
+    def update_fine_DEM_buffer(self) -> None:
+        """
+        Refresh the fine clipmap's copy of the high resolution DEM after the DEM was shifted to a new block.
+        """
+
+        self.fine_clipmap_manager.update_DEM_buffer()
+
     def get_height_and_random_scale(
         self,
         x: np.ndarray,

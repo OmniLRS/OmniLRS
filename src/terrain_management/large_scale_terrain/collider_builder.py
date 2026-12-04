@@ -7,7 +7,7 @@ import os
 from typing import Tuple
 
 import numpy as np
-from pxr import Gf, Usd, UsdGeom
+from pxr import Gf, Usd, UsdGeom, Vt
 
 from src.terrain_management.large_scale_terrain.pxr_utils import add_collider, set_xform_ops
 from src.terrain_management.large_scale_terrain.utils import ScopedTimer
@@ -103,8 +103,9 @@ class ColliderBuilder:
                         self.indices.append(self.grid_index(x - 1, y - 1, block_size_pixels))
 
             self.sim_verts = np.array(vertices, dtype=np.float32)
-            self.indices = np.array(self.indices).reshape(-1, 3)
-            self.num_indices = [3] * len(self.indices)
+            indices = np.array(self.indices, dtype=np.int32)
+            self.indices = Vt.IntArray.FromNumpy(indices)
+            self.num_indices = Vt.IntArray.FromNumpy(np.full(len(indices) // 3, 3, dtype=np.int32))
 
     def create_collider(self, position: Tuple[float, float], map: np.ndarray, name: str) -> str:
         """

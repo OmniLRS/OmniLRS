@@ -596,13 +596,16 @@ class HighResDEMGen:
         block = self.block_grid_tracker[coord]
         return block["has_crater_metadata"] and block["has_crater_data"] and block["has_terrain_data"]
 
-    def update_terrain_data_blocking(self, coords: Tuple[int, int]) -> None:
+    def update_terrain_data_blocking(self, coords: Tuple[int, int]) -> bool:
         """
         Updates the terrain data for the given block coordinates. The function is blocking
         and will wait for the terrain data to be generated before returning.
 
         Args:
             coords (Tuple[int, int]): Coordinates of the block in the block space.
+
+        Returns:
+            bool: True if the DEM was shifted to a new block, False otherwise.
         """
 
         block_coordinates = self.cast_coordinates_to_block_space(coords)
@@ -611,6 +614,8 @@ class HighResDEMGen:
             while (not self.is_map_done()) and (self.monitor_thread.thread.is_alive()):
                 self.collect_terrain_data()
                 time.sleep(0.1)
+            return True
+        return False
 
     def update_high_res_dem(self, coords: Tuple[float, float]) -> bool:
         """
