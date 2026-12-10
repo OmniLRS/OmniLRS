@@ -261,6 +261,7 @@ class Robot:
         self._last_joint_velocities: dict[str, float] = {}
         self._last_joint_efforts: dict[str, float] = {}
         self._last_wheel_joint_angles: list[float] = []
+        self._spawn_joint_positions: dict[str, float] | None = None
         # Robot yaml `camera` list, parsed with the robot config (RobotParameters)
         self.cameras: list[RobotCameraConf] = list(camera_conf or [])
         self._camera_sensors: dict[tuple[str, str], CameraSensor] = {}  # (camera name, resolution) -> sensor
@@ -566,6 +567,26 @@ class Robot:
                 self.reset_orientation[0],
             ],
         )
+
+    def capture_spawn_joint_positions(self) -> None:
+        """Record the first joint sample taken with the articulation ready. The simulation loop calls it before running
+        any queued command, and the robot ignores drive commands until the articulation is initialized."""
+        if self._spawn_joint_positions is None and self._last_joint_positions:
+            self._spawn_joint_positions = self._last_joint_positions.copy()
+
+    def reset_physics(self, *, solar_panel_angle_deg: float | None = None) -> None:
+        """Restore the chassis and joints, with an optional position override for the solar panel."""
+        if not self._articulation_api_enabled or self._spawn_joint_positions is None:
+            raise RuntimeError(f"Cannot restore physics before sampling the spawn joints: {self.robot_path}")
+
+        position_targets = {}
+        if solar_panel_angle_deg is not None:
+            self._verify_solar_panel_joint()
+            position_targets[self._solar_panel_joint] = math.radians(solar_panel_angle_deg)
+        self.reset()
+        self.control.restore_joint_positions(self._spawn_joint_positions | position_targets)
+        if position_targets:
+            self.set_joint_positions(position_targets)
 
     def drive_straight(self, linear_velocity):
         left_ok = self._set_wheels_velocity(linear_velocity, "left")

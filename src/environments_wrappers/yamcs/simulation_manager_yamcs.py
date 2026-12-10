@@ -246,6 +246,7 @@ class Yamcs_SimulationManager:
                         if self.RM.robot is not None:
                             self.RM.robot.update_articulation_api()
                             if self.RM.robot.is_articulation_api_ready():
+                                self.RM.robot.capture_spawn_joint_positions()
                                 self.TMTC.apply_queued_commands(self.EC)
                         self.EC.update()
                         video.update()

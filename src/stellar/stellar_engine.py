@@ -78,6 +78,15 @@ class StellarEngine:
         self.t = self.ts.from_datetime(self.current_time)
         logging.debug(f"StellarEngine: current time set to {self.current_time} and date set to {date}")
 
+    def reset_time(self) -> None:
+        """
+        Return to the start date of the configuration. Unlike set_time(), the next update() applies it, whatever the
+        update interval.
+        """
+        self.current_time = self.cfg.start_date
+        self.last_update = datetime.datetime.fromtimestamp(0, datetime.timezone.utc)
+        self.t = self.ts.from_datetime(self.current_time)
+
     def set_time_scale(self, time_scale: float) -> None:
         """
         Set the time scale of the observer.

@@ -15,7 +15,7 @@ from src.mission_specific.pragyaan.subsystems.pragyaan_obc_metrics_model import 
 from src.mission_specific.pragyaan.subsystems.pragyaan_power_model import PragyaanPowerModel
 from src.mission_specific.pragyaan.subsystems.pragyaan_thermal_model import PragyaanThermalModel
 from src.subsystems.device import CommonDevice, Device, HealthState, PowerState
-from src.subsystems.robot_enums import ObcState, SolarPanelState
+from src.subsystems.robot_enums import GoNogoState, ObcState, SolarPanelState
 from src.subsystems.robot_subsystems_handler import RobotSubsystemsHandler
 
 logger = logging.getLogger(__name__)
@@ -76,6 +76,18 @@ class PragyaanSubsystemsHandler(RobotSubsystemsHandler):
                     self.LANDER_POSITION,
                 )
             self._lander_pos = self.LANDER_POSITION
+
+    def reset_state(self) -> None:
+        """Restore the onboard models and devices to their startup state."""
+        self._thermal_model = PragyaanThermalModel()
+        self._obc_metrics_model = PragyaanObcMetricsModel()
+        self._power_model = PragyaanPowerModel()
+        self._neutron_spectrometer = NeutronSpectrometerModel()
+        self._obc_state = ObcState.IDLE
+        self._go_nogo_state = GoNogoState.NOGO
+        self._solar_panel_state = SolarPanelState.STOWED
+        self._setup_devices()
+        self._setup_power_model()
 
     def set_sun_prim_path(self, sun_prim_path: str):
         # should be called from within the instance of SimulationManager after setting the EnvironmentManager and spawning the robot

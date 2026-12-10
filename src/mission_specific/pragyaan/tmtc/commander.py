@@ -62,8 +62,8 @@ class PragyaanCommander:
         power_state = self._robot.subsystems.get_device_power_state(CommonDevice.APXS)
         self._payload_handler.snap_apxs(power_state)
 
-    # Teleport edits the articulation: PragyaanController queues it for the simulation loop, which runs it
-    # between physics steps with the environment controller.
+    # Teleport and demo reset edit the articulation, the stage and the onboard models: PragyaanController queues them
+    # for the simulation loop, which runs them between physics steps with the environment controller.
 
     def teleport_rover(self, environment, x: float, y: float) -> None:
         """Move the rover to (x, y) m from the lander, along the world axes, at the spawn height above the terrain,
@@ -94,6 +94,25 @@ class PragyaanCommander:
             self._robot.teleport(world_position, Rotation.from_euler("z", yaw).as_quat())
         self._robot.control.zero_joint_velocities()
         self._robot.control.apply_pending()
+
+    def reset_demo(self, environment) -> None:
+        """Restore the startup state of the rover, its onboard models and camera logic, and return the stellar engine
+        (sun and earth) to its start date, keeping the session and its Yamcs history."""
+        # Scene: spawn pose and joints with the solar panel stowed, drive stopped.
+        self._robot.reset_physics(solar_panel_angle_deg=self.SOLAR_PANEL_ANGLE_STOWED)
+        self._drive_handler.stop_robot()
+        self._robot.control.apply_pending()
+        if hasattr(environment, "reset_stellar_engine"):
+            environment.reset_stellar_engine()
+
+        # Onboard: on the simulation thread, so no telemetry interval reads the models or codecs while they change.
+        for camera_name in cameras_of_type(self._robot.cameras, "rgba"):
+            self.set_activity_of_camera_streaming(camera_name, PragyaanYamcsArguments.STOP.value)
+        self.set_activity_of_neutron_streaming(PowerState.OFF)
+        self._robot.subsystems.reset_state()
+        self._camera_handler.reset_compression()
+        self._camera_handler.transmit_no_data_images(include_monitoring=False)
+        self._payload_handler.snap_apxs(no_data=True)
 
     def inject_fault(self):
         self._robot.subsystems.set_device_health_state(CommonDevice.MOTOR_CONTROLLER, HealthState.FAULT)

@@ -323,6 +323,16 @@ class ArticulationControl:
             if targets:
                 self._apply_targets(articulation=articulation, kind=kind, targets=targets)
 
+    def restore_joint_positions(self, positions: dict[str, float]) -> None:
+        """Restore measured joint state and discard pending targets between physics steps."""
+        articulation = self._ready_articulation()
+        indices = articulation.get_dof_indices(list(positions))
+        values = np.asarray([list(positions.values())], dtype=np.float32)
+        with self._lock:
+            self._pending = self._empty_pending()
+        articulation.set_dof_positions(values, dof_indices=indices)
+        articulation.set_dof_velocities(np.zeros_like(values), dof_indices=indices)
+
     def zero_joint_velocities(self) -> None:
         """Set every joint velocity to zero between physics steps. The drive targets and pending commands are kept."""
         articulation = self._ready_articulation()

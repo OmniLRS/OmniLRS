@@ -91,14 +91,16 @@ class PragyaanController(YamcsTMTC):
             "admin_water_detection": (self._commander.set_is_near_water, ["trigger_water_detection"]),
             "admin_inject_fault": (self._commander.inject_fault, []),
             "admin_teleport_rover": (partial(self._queue_command, self._commander.teleport_rover), ["x", "y"]),
+            "admin_reset_demo": (partial(self._queue_command, self._commander.reset_demo), []),
             "lander_camera_capture_high": (self._commander.handle_lander_camera_capture, []),
         }
 
     def _queue_command(self, handler, *args) -> None:
         """Called from the Yamcs TC listener thread. Stores a command handler and its arguments so the simulation
-        loop runs it later: PhysX ignores or rejects articulation writes made while sim.step() is running, and the
-        stage must not change during a step. The handler is called as handler(environment, *args), one frame later at
-        most: a command handled directly on the listener thread can overtake a queued one."""
+        loop runs it later: PhysX ignores or rejects articulation writes made while sim.step() is running, the stage
+        must not change during a step, and the telemetry intervals that read the onboard models run on that loop.
+        The handler is called as handler(environment, *args), one frame later at most: a command handled directly on
+        the listener thread can overtake a queued one."""
         self._queued_commands.put((handler, args))
 
     def apply_queued_commands(self, environment) -> None:
