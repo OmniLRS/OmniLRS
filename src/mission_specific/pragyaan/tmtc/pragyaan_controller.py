@@ -2,6 +2,9 @@ __author__ = "Aleksa Stanivuk"
 __maintainer__ = "Louis Burtz"
 __email__ = "ljburtz@jaops.com"
 
+import logging
+from functools import partial
+from queue import Empty, SimpleQueue
 
 from src.mission_specific.pragyaan.tmtc.camera_handler import PragyaanCameraHandler
 from src.mission_specific.pragyaan.tmtc.commander import PragyaanCommander
@@ -9,6 +12,8 @@ from src.mission_specific.pragyaan.tmtc.enums import STREAMING_FIELDS
 from src.mission_specific.pragyaan.tmtc.payload_handler import PayloadHandler
 from src.mission_specific.pragyaan.tmtc.transmitter import PragyaanTransmitter
 from src.tmtc.yamcs_TMTC import YamcsTMTC
+
+logger = logging.getLogger(__name__)
 
 
 class PragyaanController(YamcsTMTC):
@@ -34,6 +39,7 @@ class PragyaanController(YamcsTMTC):
 
     def __init__(self, yamcs_instance_conf, yamcs_conf, robot_name, robot_RG, robot):
         super().__init__(yamcs_instance_conf, yamcs_conf, robot_name, robot_RG, robot)
+        self._queued_commands = SimpleQueue()  # (handler, args) queued by the TC listener, see apply_queued_commands
         self._intervals = yamcs_conf["intervals"]
         self._payload_handler: PayloadHandler = PayloadHandler(self._images_handler, self._yamcs_conf["payload"])
         self._camera_handler = PragyaanCameraHandler(
@@ -84,8 +90,30 @@ class PragyaanController(YamcsTMTC):
             "admin_battery_percentage": (self._commander.handle_battery_perc_change, ["battery_percentage"]),
             "admin_water_detection": (self._commander.set_is_near_water, ["trigger_water_detection"]),
             "admin_inject_fault": (self._commander.inject_fault, []),
+            "admin_teleport_rover": (partial(self._queue_command, self._commander.teleport_rover), ["x", "y"]),
             "lander_camera_capture_high": (self._commander.handle_lander_camera_capture, []),
         }
+
+    def _queue_command(self, handler, *args) -> None:
+        """Called from the Yamcs TC listener thread. Stores a command handler and its arguments so the simulation
+        loop runs it later: PhysX ignores or rejects articulation writes made while sim.step() is running, and the
+        stage must not change during a step. The handler is called as handler(environment, *args), one frame later at
+        most: a command handled directly on the listener thread can overtake a queued one."""
+        self._queued_commands.put((handler, args))
+
+    def apply_queued_commands(self, environment) -> None:
+        """Called by the simulation loop after sim.step() and update_articulation_api(), while no physics step is
+        running. Runs the queued command handlers in arrival order with the environment controller; a failing handler
+        is logged and skipped."""
+        while True:
+            try:
+                handler, args = self._queued_commands.get_nowait()
+            except Empty:
+                return
+            try:
+                handler(environment, *args)
+            except Exception:
+                logger.exception("Yamcs command failed: %s", handler)
 
     "Creates intervals for automatic transmission of rover's parameters to yamcs"
 

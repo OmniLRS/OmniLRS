@@ -245,6 +245,8 @@ class Yamcs_SimulationManager:
                         # Must happen before EC.update(), because LargeScale calls robot.get_pose().
                         if self.RM.robot is not None:
                             self.RM.robot.update_articulation_api()
+                            if self.RM.robot.is_articulation_api_ready():
+                                self.TMTC.apply_queued_commands(self.EC)
                         self.EC.update()
                         video.update()
 

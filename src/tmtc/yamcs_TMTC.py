@@ -133,6 +133,11 @@ class YamcsTMTC(ABC):
                 path, check_camera_argument(handler, path, args, self._robot.cameras), args=args
             )
 
+    def apply_queued_commands(self, environment) -> None:
+        """Called by the simulation loop after sim.step() and update_articulation_api(), while no physics step is
+        running. Controllers whose command handlers edit the physics or the scene queue them and run them here, with
+        the environment controller; none by default."""
+
     @abstractmethod
     def start_transmitting_data(self):
         """Start streaming data from the robot to Yamcs."""

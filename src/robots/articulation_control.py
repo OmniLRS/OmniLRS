@@ -323,6 +323,18 @@ class ArticulationControl:
             if targets:
                 self._apply_targets(articulation=articulation, kind=kind, targets=targets)
 
+    def zero_joint_velocities(self) -> None:
+        """Set every joint velocity to zero between physics steps. The drive targets and pending commands are kept."""
+        articulation = self._ready_articulation()
+        indices = articulation.get_dof_indices(list(self.joint_names))
+        articulation.set_dof_velocities(np.zeros((1, len(self.joint_names)), dtype=np.float32), dof_indices=indices)
+
+    def _ready_articulation(self):
+        articulation = self.articulation
+        if not self.is_ready or not articulation.is_physics_tensor_entity_valid():
+            raise RuntimeError(f"Articulation API is not ready: {self.prim_path}")
+        return articulation
+
     def close(self) -> None:
         self.articulation = None
 

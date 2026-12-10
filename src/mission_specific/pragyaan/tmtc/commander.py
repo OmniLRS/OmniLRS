@@ -3,6 +3,9 @@ __maintainer__ = "Louis Burtz"
 __email__ = "ljburtz@jaops.com"
 
 from functools import partial
+from math import hypot, isfinite
+
+from scipy.spatial.transform import Rotation
 
 from src.configurations.robot_camera_confs import cameras_of_type
 from src.mission_specific.pragyaan.tmtc.camera_handler import PragyaanCameraHandler
@@ -31,6 +34,9 @@ class PragyaanCommander:
     SOLAR_PANEL_ANGLE_STOWED = -80
     # The solar panel state changes only once the measured angle is this close (deg) to the deployed or stowed angle.
     SOLAR_PANEL_ANGLE_TOLERANCE = 10
+    # Teleport destinations closer than this to the lander origin (m) are refused: the Vikram lander reaches 3.45 m
+    # from its origin, plus about half the rover's diagonal.
+    TELEPORT_LANDER_KEEP_OUT = 4.0
 
     def __init__(
         self,
@@ -55,6 +61,39 @@ class PragyaanCommander:
     def snap_apxs(self):
         power_state = self._robot.subsystems.get_device_power_state(CommonDevice.APXS)
         self._payload_handler.snap_apxs(power_state)
+
+    # Teleport edits the articulation: PragyaanController queues it for the simulation loop, which runs it
+    # between physics steps with the environment controller.
+
+    def teleport_rover(self, environment, x: float, y: float) -> None:
+        """Move the rover to (x, y) m from the lander, along the world axes, at the spawn height above the terrain,
+        upright with its current heading, and stop it: the drive is cancelled and every velocity is zero.
+        (0, 0) restores the spawn pose; any other destination within TELEPORT_LANDER_KEEP_OUT of the lander is refused."""
+        destination = (x, y)
+        if not all(isfinite(value) for value in destination):
+            raise ValueError("Teleport coordinates must be finite")
+        if destination != (0.0, 0.0) and hypot(x, y) < self.TELEPORT_LANDER_KEEP_OUT:
+            raise ValueError(
+                f"Teleport destination {destination} is within {self.TELEPORT_LANDER_KEEP_OUT} m of the lander"
+            )
+
+        self._drive_handler.stop_robot()
+        if destination == (0.0, 0.0):
+            self._robot.reset()
+        else:
+            # Yamcs reports position relative to the lander, with the world axes.
+            lander_x, lander_y, _ = self._robot.subsystems.get_lander_position()
+            world_xy = (lander_x + x, lander_y + y)
+            # Same clearance above the terrain as the spawn (pose.height_above_terrain_override when it is set).
+            spawn = self._robot.reset_position
+            clearance = spawn[2] - environment.get_terrain_height((spawn[0], spawn[1]))
+            world_position = [*world_xy, environment.get_terrain_height(world_xy) + clearance]
+            # Keep the heading (yaw about the world z axis) and drop roll and pitch, so the rover lands on its wheels.
+            _, orientation = self._robot.get_pose()
+            yaw = Rotation.from_quat(orientation).as_euler("ZYX")[0]
+            self._robot.teleport(world_position, Rotation.from_euler("z", yaw).as_quat())
+        self._robot.control.zero_joint_velocities()
+        self._robot.control.apply_pending()
 
     def inject_fault(self):
         self._robot.subsystems.set_device_health_state(CommonDevice.MOTOR_CONTROLLER, HealthState.FAULT)
