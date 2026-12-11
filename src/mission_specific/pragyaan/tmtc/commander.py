@@ -34,8 +34,8 @@ class PragyaanCommander:
     SOLAR_PANEL_ANGLE_STOWED = -80
     # The solar panel state changes only once the measured angle is this close (deg) to the deployed or stowed angle.
     SOLAR_PANEL_ANGLE_TOLERANCE = 10
-    # Teleport destinations closer than this to the lander origin (m) are refused: the Vikram lander reaches 3.45 m
-    # from its origin, plus about half the rover's diagonal.
+    # Teleport destinations closer than this to the lander origin (m) are refused. The Vikram lander alone reaches
+    # 3.45 m from its origin; adding about half the rover's diagonal gives 4 m.
     TELEPORT_LANDER_KEEP_OUT = 4.0
 
     def __init__(
@@ -105,7 +105,8 @@ class PragyaanCommander:
         if hasattr(environment, "reset_stellar_engine"):
             environment.reset_stellar_engine()
 
-        # Onboard: on the simulation thread, so no telemetry interval reads the models or codecs while they change.
+        # Onboard models and camera codecs. The whole reset runs on the simulation thread, like the telemetry intervals
+        # (IntervalsHandler), so no interval reads them while they are replaced.
         for camera_name in cameras_of_type(self._robot.cameras, "rgba"):
             self.set_activity_of_camera_streaming(camera_name, PragyaanYamcsArguments.STOP.value)
         self.set_activity_of_neutron_streaming(PowerState.OFF)

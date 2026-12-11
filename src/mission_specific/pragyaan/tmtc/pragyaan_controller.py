@@ -39,7 +39,9 @@ class PragyaanController(YamcsTMTC):
 
     def __init__(self, yamcs_instance_conf, yamcs_conf, robot_name, robot_RG, robot):
         super().__init__(yamcs_instance_conf, yamcs_conf, robot_name, robot_RG, robot)
-        self._queued_commands = SimpleQueue()  # (handler, args) queued by the TC listener, see apply_queued_commands
+        # Commands waiting for the simulation loop, as (handler, args): added by _queue_command() from the TC listener
+        # thread, run in arrival order by apply_queued_commands().
+        self._queued_commands = SimpleQueue()
         self._intervals = yamcs_conf["intervals"]
         self._payload_handler: PayloadHandler = PayloadHandler(self._images_handler, self._yamcs_conf["payload"])
         self._camera_handler = PragyaanCameraHandler(
@@ -96,17 +98,20 @@ class PragyaanController(YamcsTMTC):
         }
 
     def _queue_command(self, handler, *args) -> None:
-        """Called from the Yamcs TC listener thread. Stores a command handler and its arguments so the simulation
-        loop runs it later: PhysX ignores or rejects articulation writes made while sim.step() is running, the stage
-        must not change during a step, and the telemetry intervals that read the onboard models run on that loop.
-        The handler is called as handler(environment, *args), one frame later at most: a command handled directly on
-        the listener thread can overtake a queued one."""
+        """Queue a command handler for the simulation loop. Called from the Yamcs TC listener thread.
+
+        These handlers edit the articulation, the stage or the onboard models, so they must run on the simulation
+        thread between physics steps: PhysX ignores or rejects articulation writes during sim.step(), the stage must
+        not change during a step, and the telemetry intervals that read the onboard models run on that thread.
+        apply_queued_commands() later calls handler(environment, *args)."""
         self._queued_commands.put((handler, args))
 
     def apply_queued_commands(self, environment) -> None:
-        """Called by the simulation loop after sim.step() and update_articulation_api(), while no physics step is
-        running. Runs the queued command handlers in arrival order with the environment controller; a failing handler
-        is logged and skipped."""
+        """Run the queued command handlers in arrival order, with the environment controller. Called by the simulation
+        loop after sim.step() and update_articulation_api(), between physics steps.
+
+        A handler that raises (a teleport inside the lander keep-out, a demo reset before the spawn joints are
+        sampled) is logged and skipped: the simulation loop catches no exceptions, so one would stop the simulator."""
         while True:
             try:
                 handler, args = self._queued_commands.get_nowait()

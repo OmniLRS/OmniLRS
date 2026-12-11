@@ -134,9 +134,9 @@ class YamcsTMTC(ABC):
             )
 
     def apply_queued_commands(self, environment) -> None:
-        """Called by the simulation loop after sim.step() and update_articulation_api(), while no physics step is
-        running. Controllers whose command handlers edit the physics or the scene queue them and run them here, with
-        the environment controller; none by default."""
+        """Hook called by the Yamcs simulation loop between physics steps, with the environment controller.
+        Controllers whose command handlers edit the physics or the scene queue those commands and run them here (see
+        PragyaanController). Controllers without such commands, like HuskyController, keep this empty default."""
 
     @abstractmethod
     def start_transmitting_data(self):
