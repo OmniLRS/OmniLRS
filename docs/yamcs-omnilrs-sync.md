@@ -84,13 +84,26 @@ Yamcs loads the MDB when an instance starts, so Yamcs has to be restarted after 
 2. **Fetch the MDB** (`MdbParsingService.load_from_server` in `src/tmtc/mdb_parsing_service.py`). Call `export_space_system(s)` for each entry in `mdb_space_systems` and parse the XTCE the server returns into a `ServerMdb`:
    - `registry`: the command decoding table used by `CommandsHandler` (wire name → command),
    - `parameters` and `space_systems`: every qualified parameter and space system name,
-   - `commands`: each command's arguments, including the allowed values (enum labels) of `camera_name`.
+   - `commands`: each command's arguments, including the allowed values (enum labels) of `camera_name`,
+   - `tm_packets` and `tm_types`: the TM packet containers (APID, parameters in order) and the data encoding of every parameter that has one ([TM over CCSDS packets](#tm-over-ccsds-packets)).
 3. **Compute what's expected** from the robot yaml (`Robot.cameras`, parsed with the robot config by `robot_camera_confs.parse_cameras`), the controller yaml, `yamcs_naming` and the controller's `command_handlers()`.
 Steps 4–6 run in order in `YamcsTMTC.start()`, which the simulation manager calls once the controller is built:
 
 4. **Check ([§3](#3-how-camera-telemetry-and-buckets-get-checked)), then report** (`check_yamcs_server()`), against the MDB and the server's storage buckets, before any command is registered or any telemetry or image is sent. Print one summary of everything found. Stop if anything is missing; only warn about extras.
 5. **Prepare the buckets** (`ImagesHandler.prepare_buckets()`): images are named `<bucket>_<number>.png`. With `images.clear_buckets_on_startup: true` (the default when the key is left out), delete the objects of every bucket OmniLRS uses; numbering restarts at 0000. With `false`, keep them and continue each bucket's numbering after its highest `<bucket>_<number>.png`. OmniLRS never creates or deletes buckets, and never deletes images otherwise.
-6. **Continue as today:** register command handlers (`setup_command_callbacks`), send the "no data" placeholder images and start the telemetry intervals (`start_transmitting_TM`).
+6. **Continue as today:** register command handlers (`setup_command_callbacks`), set up the TM transport (`_setup_tm_transport`: build the packetizer from the MDB packets and open the UDP socket), send the "no data" placeholder images and start the telemetry intervals (`start_transmitting_TM`).
+
+### TM over CCSDS packets
+
+The TM collector values reach Yamcs as CCSDS Space Packets over UDP (sent to `tm_send_address:tm_send_port` of `cfg/mode/Yamcs.yaml`, the Yamcs link `udp-in`). The packet layout is defined once, in the Yamcs MDB generator (yamcs-mission-control-pragyaan, `mdb/generate_mdb_rover.py`, "TM data link"; header layout and APIDs in its README), and read from the server MDB at startup:
+
+- `MdbParsingService` turns every container restricted to an APID (`ccsds_packet_id.apid == N`) into a TM packet: its parameters in order, and the size of the header given by its base containers (CCSDS primary header + 6-byte generation time).
+- `src/tmtc/ccsds_tm_encoder.py` (standard library only): `CcsdsTmPacketizer` builds the packets from the parameters' data encodings, with a sequence count per APID. Enumerations take their label (e.g. the `PowerState` StrEnum) or their raw value. `CcsdsTmTransmitter` sends every packet every `tm_transmission` seconds of simulation time (like the other intervals) once all of its parameters have a value, whether or not they changed, so that the ground can tell steady values from a broken link (a packet that stops arriving means a problem, not unchanged data). A packet that is not sent because a value is missing or does not fit its encoding is reported once. The generation time is the wall clock (UTC).
+- The startup check also requires every TM parameter OmniLRS collects to be in a TM packet with an encoding, and every parameter of a TM packet to be collected (otherwise that packet would never be sent).
+
+Image metadata (`number`, `name`, `url_*`) is still set over the HTTP API (`ImagesHandler`) together with the image upload, so it stays a local parameter.
+
+The TM collector values are not sent over the HTTP API: a rover MDB generated with `--tm-local` (local parameters, no packets) fails the startup check. Only the Husky TM still is (`HuskyTransmitter`, which does not use the TM collector yet).
 
 ## 3. How camera telemetry and buckets get checked
 
@@ -132,7 +145,7 @@ A standalone script runs steps 2–4 against a running Yamcs server for a robot 
 ```
 pixi run -e yamcs check-yamcs-contract         # Pragyaan, Yamcs instance workshop
 pixi run -e yamcs check-yamcs-contract-husky   # Husky, Yamcs instance husky
-python scripts/check_yamcs_contract.py --robot pragyaan --controller pragyaan-controller [--address localhost:8090 --instance workshop]
+python scripts/check_yamcs_contract.py --robot pragyaan --controller pragyaan-controller [--address localhost:8090 --instance workshop --tm-transport ccsds]
 ```
 
 The unit tests (`test/unit/test_robot_camera_confs.py`, `test/unit/test_yamcs_naming.py`) also check, without a server, that every `cfg/robot` camera list parses, that the husky and pragyaan cameras have the resolution of each of their image kinds (`KIND_RESOLUTION` in `src/mission_specific/<robot>/tmtc/enums.py`, also checked by the camera handler at startup), that their `STREAMING_FIELDS` are valid MDB names, and that every `cfg/controller` yaml has `mdb_space_systems`, a boolean `images.clear_buckets_on_startup` if set, and unique image bucket names.

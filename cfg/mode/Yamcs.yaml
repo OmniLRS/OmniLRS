@@ -5,4 +5,7 @@ instance_conf:
   processor: "realtime"
   tc_receive_address: "127.0.0.1"
   tc_receive_port: 10025
+  # TM: CCSDS packets over UDP to the Yamcs TM link (udp-in), with the layout of the server MDB TM packets
+  tm_send_address: "127.0.0.1"
+  tm_send_port: 10026
   url_full_nginx: "https://workshop.jaops.com/yamcs" #workshop husky

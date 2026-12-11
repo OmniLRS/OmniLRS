@@ -38,6 +38,10 @@ COMMAND_ARGS = {
 }
 
 
+STREAMING_PARAMS = [f"/Rover/camera/NavCam_left/streaming/{field}" for field in STREAMING_FIELDS]
+UINT8 = {"kind": "int", "size_bits": 8, "byte_order": "big", "signed": False}
+
+
 def _enum(*labels):
     return {"kind": "enum", "size_bits": 8, "byte_order": "big", "mapping": dict(enumerate(labels))}
 
@@ -74,6 +78,17 @@ def mdb():
         _command("/Rover/camera/camera_capture_depth", camera_name=_enum("cam_depth")),
     ):
         mdb.commands[command["full_name"]] = command
+    # TM packets of the collected parameters (go_nogo and the NavCam_left streaming)
+    mdb.tm_packets = {
+        "/Rover/tm_hk": {"name": "tm_hk", "apid": 100, "header_bits": 96, "entries": ["/Rover/go_nogo"]},
+        "/Rover/tm_streaming_NavCam_left": {
+            "name": "tm_streaming_NavCam_left",
+            "apid": 110,
+            "header_bits": 96,
+            "entries": STREAMING_PARAMS,
+        },
+    }
+    mdb.tm_types = {param: UINT8 for param in ["/Rover/go_nogo"] + STREAMING_PARAMS}
     return mdb
 
 
@@ -206,3 +221,22 @@ def test_unused_image_bucket_warns(mdb):
     report = _check(mdb, buckets=BUCKETS | {"images_NavCam_right_streaming", "displays"})
     assert report.ok
     assert report.extra == ["bucket images_NavCam_right_streaming (not used by this robot config)"]
+
+
+# TM over CCSDS packets: every collected TM parameter in a packet, every packet parameter collected
+def test_mdb_without_tm_packets_fails(mdb):
+    """An MDB generated with --tm-local (local parameters, no packets)."""
+    mdb.tm_packets = {}
+    report = _check(mdb)
+    assert "TM packet with parameter /Rover/go_nogo (MDB generated with --tm-local?)" in report.missing
+    assert len([item for item in report.missing if item.startswith("TM packet with parameter")]) == 6
+
+
+def test_tm_parameter_without_encoding_fails(mdb):
+    del mdb.tm_types["/Rover/go_nogo"]
+    assert _check(mdb).missing == ["data encoding of parameter /Rover/go_nogo"]
+
+
+def test_tm_packet_parameter_omnilrs_does_not_collect_fails(mdb):
+    mdb.tm_packets["/Rover/tm_hk"]["entries"].append("/Rover/battery_charge")
+    assert _check(mdb).missing == ["OmniLRS TM parameter /Rover/battery_charge of TM packet tm_hk (never sent)"]

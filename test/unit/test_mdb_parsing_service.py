@@ -246,3 +246,216 @@ def test_merge_keeps_one_command_exported_twice():
     mdb.merge(MdbParsingService.parse_xtce(ROVER_XTCE, "/Rover"))
     mdb.merge(MdbParsingService.parse_xtce(ROVER_XTCE, "/Rover"))
     assert len(mdb.registry) == 2
+
+
+# TM packets as Yamcs (5.14) exports them: the CCSDS header containers of yamcs.pymdb.ccsds.add_ccsds_header and the
+# generation time (no abstract flag, no rate), packets restricted on the apid member, a parameter of a child space
+# system referenced by a relative path, aggregate and array types with per-member types, and parameters without a
+# data encoding (derived, string).
+TM_XTCE = """<?xml version="1.0" encoding="UTF-8"?>
+<SpaceSystem xmlns="http://www.omg.org/spec/XTCE/20180204" name="Rover">
+  <TelemetryMetaData>
+    <ParameterTypeSet>
+      <IntegerParameterType signed="false" name="ccsds_packet_id__version">
+        <IntegerDataEncoding encoding="unsigned" sizeInBits="3"/>
+      </IntegerParameterType>
+      <EnumeratedParameterType name="ccsds_packet_id__type">
+        <IntegerDataEncoding encoding="unsigned" sizeInBits="1"/>
+        <EnumerationList><Enumeration label="TM" value="0"/><Enumeration label="TC" value="1"/></EnumerationList>
+      </EnumeratedParameterType>
+      <BooleanParameterType oneStringValue="Present" zeroStringValue="Not Present" name="ccsds_packet_id__secondary_header">
+        <IntegerDataEncoding encoding="unsigned" sizeInBits="1"/>
+      </BooleanParameterType>
+      <IntegerParameterType signed="false" name="ccsds_packet_id__apid">
+        <IntegerDataEncoding encoding="unsigned" sizeInBits="11"/>
+      </IntegerParameterType>
+      <AggregateParameterType name="ccsds_packet_id">
+        <MemberList>
+          <Member name="version" typeRef="ccsds_packet_id__version"/>
+          <Member name="type" typeRef="ccsds_packet_id__type"/>
+          <Member name="secondary_header" typeRef="ccsds_packet_id__secondary_header"/>
+          <Member name="apid" typeRef="ccsds_packet_id__apid"/>
+        </MemberList>
+      </AggregateParameterType>
+      <IntegerParameterType signed="false" name="uint16">
+        <IntegerDataEncoding encoding="unsigned" sizeInBits="16"/>
+      </IntegerParameterType>
+      <IntegerParameterType signed="false" name="uint32">
+        <IntegerDataEncoding encoding="unsigned" sizeInBits="32"/>
+      </IntegerParameterType>
+      <EnumeratedParameterType name="obc_state">
+        <IntegerDataEncoding encoding="unsigned" sizeInBits="8"/>
+        <EnumerationList><Enumeration label="OFF" value="0"/><Enumeration label="IDLE" value="2"/></EnumerationList>
+      </EnumeratedParameterType>
+      <IntegerParameterType name="radio_rssi">
+        <IntegerDataEncoding encoding="twosComplement" sizeInBits="32"/>
+      </IntegerParameterType>
+      <FloatParameterType sizeInBits="32" name="imu__roll">
+        <FloatDataEncoding encoding="IEEE754_1985" sizeInBits="32"/>
+      </FloatParameterType>
+      <FloatParameterType sizeInBits="32" name="imu__yaw">
+        <FloatDataEncoding encoding="IEEE754_1985" sizeInBits="32"/>
+      </FloatParameterType>
+      <AggregateParameterType name="imu">
+        <MemberList><Member name="roll" typeRef="imu__roll"/><Member name="yaw" typeRef="imu__yaw"/></MemberList>
+      </AggregateParameterType>
+      <IntegerParameterType sizeInBits="16" signed="false" name="encoder__el">
+        <IntegerDataEncoding encoding="unsigned" sizeInBits="16"/>
+      </IntegerParameterType>
+      <ArrayParameterType arrayTypeRef="encoder__el" name="encoder">
+        <DimensionList>
+          <Dimension>
+            <StartingIndex><FixedValue>0</FixedValue></StartingIndex>
+            <EndingIndex><FixedValue>5</FixedValue></EndingIndex>
+          </Dimension>
+        </DimensionList>
+      </ArrayParameterType>
+      <FloatParameterType sizeInBits="32" name="imu_deg__roll"/>
+      <FloatParameterType sizeInBits="32" name="imu_deg__yaw"/>
+      <AggregateParameterType name="imu_deg">
+        <MemberList><Member name="roll" typeRef="imu_deg__roll"/><Member name="yaw" typeRef="imu_deg__yaw"/></MemberList>
+      </AggregateParameterType>
+    </ParameterTypeSet>
+    <ParameterSet>
+      <Parameter parameterTypeRef="ccsds_packet_id" name="ccsds_packet_id"/>
+      <Parameter parameterTypeRef="uint16" name="ccsds_packet_sequence"/>
+      <Parameter parameterTypeRef="uint16" name="ccsds_packet_length"/>
+      <Parameter parameterTypeRef="uint32" name="ccsds_time_seconds"/>
+      <Parameter parameterTypeRef="uint16" name="ccsds_time_subseconds"/>
+      <Parameter parameterTypeRef="obc_state" name="obc_state"/>
+      <Parameter parameterTypeRef="radio_rssi" name="radio_rssi"/>
+      <Parameter parameterTypeRef="imu" name="imu"/>
+      <Parameter parameterTypeRef="encoder" name="encoder"/>
+      <Parameter parameterTypeRef="imu_deg" name="imu_deg"/>
+    </ParameterSet>
+    <ContainerSet>
+      <SequenceContainer name="ccsds_space_packet">
+        <EntryList>
+          <ParameterRefEntry parameterRef="ccsds_packet_id"/>
+          <ParameterRefEntry parameterRef="ccsds_packet_sequence"/>
+          <ParameterRefEntry parameterRef="ccsds_packet_length"/>
+        </EntryList>
+      </SequenceContainer>
+      <SequenceContainer name="tm_hk">
+        <EntryList>
+          <ParameterRefEntry parameterRef="obc_state"/>
+          <ParameterRefEntry parameterRef="radio_rssi"/>
+          <ParameterRefEntry parameterRef="imu"/>
+          <ParameterRefEntry parameterRef="encoder"/>
+        </EntryList>
+        <BaseContainer containerRef="tm_packet">
+          <RestrictionCriteria>
+            <BooleanExpression>
+              <Condition>
+                <ParameterInstanceRef parameterRef="ccsds_packet_id.apid"/>
+                <ComparisonOperator>==</ComparisonOperator>
+                <Value>100</Value>
+              </Condition>
+            </BooleanExpression>
+          </RestrictionCriteria>
+        </BaseContainer>
+      </SequenceContainer>
+      <SequenceContainer name="tm_packet">
+        <EntryList>
+          <ParameterRefEntry parameterRef="ccsds_time_seconds"/>
+          <ParameterRefEntry parameterRef="ccsds_time_subseconds"/>
+        </EntryList>
+        <BaseContainer containerRef="ccsds_space_packet"/>
+      </SequenceContainer>
+      <SequenceContainer name="tm_streaming_NavCam_left">
+        <EntryList>
+          <ParameterRefEntry parameterRef="camera/NavCam_left/streaming/state"/>
+        </EntryList>
+        <BaseContainer containerRef="tm_packet">
+          <RestrictionCriteria>
+            <BooleanExpression>
+              <Condition>
+                <ParameterInstanceRef parameterRef="ccsds_packet_id.apid"/>
+                <ComparisonOperator>==</ComparisonOperator>
+                <Value>110</Value>
+              </Condition>
+            </BooleanExpression>
+          </RestrictionCriteria>
+        </BaseContainer>
+      </SequenceContainer>
+    </ContainerSet>
+  </TelemetryMetaData>
+  <SpaceSystem name="camera">
+    <SpaceSystem name="NavCam_left">
+      <SpaceSystem name="streaming">
+        <TelemetryMetaData>
+          <ParameterTypeSet>
+            <EnumeratedParameterType name="state">
+              <IntegerDataEncoding encoding="unsigned" sizeInBits="8"/>
+              <EnumerationList><Enumeration label="OFF" value="0"/><Enumeration label="ON" value="1"/></EnumerationList>
+            </EnumeratedParameterType>
+            <StringParameterType name="url_full"/>
+          </ParameterTypeSet>
+          <ParameterSet>
+            <Parameter parameterTypeRef="state" name="state"/>
+            <Parameter parameterTypeRef="url_full" name="url_full"/>
+          </ParameterSet>
+        </TelemetryMetaData>
+      </SpaceSystem>
+    </SpaceSystem>
+  </SpaceSystem>
+</SpaceSystem>
+"""
+
+
+@pytest.fixture
+def tm_rover():
+    return MdbParsingService.parse_xtce(TM_XTCE, "/Rover")
+
+
+def test_tm_packets_are_the_containers_restricted_to_an_apid(tm_rover):
+    assert tm_rover.tm_packets == {
+        "/Rover/tm_hk": {
+            "name": "tm_hk",
+            "apid": 100,
+            "header_bits": 96,  # CCSDS primary header (16 + 16 + 16) and generation time (32 + 16)
+            "entries": ["/Rover/obc_state", "/Rover/radio_rssi", "/Rover/imu", "/Rover/encoder"],
+        },
+        "/Rover/tm_streaming_NavCam_left": {
+            "name": "tm_streaming_NavCam_left",
+            "apid": 110,
+            "header_bits": 96,
+            "entries": ["/Rover/camera/NavCam_left/streaming/state"],
+        },
+    }
+
+
+def test_tm_types_of_scalar_aggregate_and_array_parameters(tm_rover):
+    float32 = {"kind": "float", "size_bits": 32, "byte_order": "big"}
+    assert tm_rover.tm_types["/Rover/obc_state"] == {
+        "kind": "enum",
+        "size_bits": 8,
+        "byte_order": "big",
+        "mapping": {0: "OFF", 2: "IDLE"},
+    }
+    assert tm_rover.tm_types["/Rover/radio_rssi"] == {"kind": "int", "size_bits": 32, "byte_order": "big", "signed": True}
+    assert tm_rover.tm_types["/Rover/imu"] == {"kind": "aggregate", "members": [("roll", float32), ("yaw", float32)]}
+    assert tm_rover.tm_types["/Rover/encoder"] == {
+        "kind": "array",
+        "element": {"kind": "int", "size_bits": 16, "byte_order": "big", "signed": False},
+        "length": 6,
+    }
+    assert tm_rover.tm_types["/Rover/camera/NavCam_left/streaming/state"]["mapping"] == {0: "OFF", 1: "ON"}
+
+
+def test_parameters_without_an_encoding_have_no_tm_type(tm_rover):
+    assert "/Rover/imu_deg" in tm_rover.parameters  # derived: members without a data encoding
+    assert "/Rover/imu_deg" not in tm_rover.tm_types
+    assert "/Rover/camera/NavCam_left/streaming/url_full" not in tm_rover.tm_types  # string
+
+
+def test_merge_rejects_two_tm_packets_with_the_same_apid(tm_rover):
+    other = ServerMdb(tm_packets={"/Lander/tm_x": {"name": "tm_x", "apid": 100, "header_bits": 96, "entries": []}})
+    with pytest.raises(ValueError, match="same APID 100"):
+        tm_rover.merge(other)
+
+
+def test_tm_container_with_an_unknown_parameter_is_an_error():
+    xtce = TM_XTCE.replace('parameterRef="radio_rssi"', 'parameterRef="no_such_parameter"')
+    with pytest.raises(ValueError, match="unknown parameter 'no_such_parameter'"):
+        MdbParsingService.parse_xtce(xtce, "/Rover")

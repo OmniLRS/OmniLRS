@@ -122,10 +122,4 @@ class PragyaanController(YamcsTMTC):
 
     def _transmit_collected_TM(self):
         # TM is already being collected by self._tm_collector (see start_collecting_TM, called in __init__)
-        param_values = {
-            param_name: entry.value
-            for param_name, entry in self._tm_collector.take_snapshot().items()
-            if entry.value is not None  # never collected, and cannot be encoded by Yamcs
-        }
-        if param_values:
-            self.transmit_to_yamcs_in_batch(param_values)
+        self.transmit_TM(self._tm_collector.take_snapshot())

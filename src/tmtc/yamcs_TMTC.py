@@ -3,11 +3,13 @@ __maintainer__ = "Louis Burtz"
 __email__ = "ljburtz@jaops.com"
 
 import logging
+import time
 from abc import ABC, abstractmethod
-from typing import Callable
+from typing import Any, Callable, Mapping
 
 from yamcs.client import YamcsClient
 
+from src.tmtc.ccsds_tm_encoder import CcsdsTmPacketizer, CcsdsTmTransmitter, UdpTmSender
 from src.tmtc.commands_handler import CommandsHandler, check_camera_argument
 from src.tmtc.drive_handler import DriveHandler
 from src.tmtc.images_handler import ImagesHandler
@@ -43,6 +45,10 @@ class YamcsTMTC(ABC):
         ImagesHandler - facilitates working with Yamcs bucket storages for saving the images created inside the simulator
         TMCollector - holds the latest value of every TM parameter, to be periodically packed into a CCSDS packet and sent to Yamcs
                             (created empty; parameters are defined by the inheriting controllers)
+
+    TM transport (see transmit_TM): the TM packets of the server MDB (ServerMdb.tm_packets), encoded by
+        CcsdsTmPacketizer and sent over UDP to the Yamcs TM link (tm_send_address:tm_send_port of the mode yaml
+        instance_conf, link udp-in)
 
     At construction the MDB (TM/TC definitions) is fetched from the Yamcs server for the space systems listed in
     `mdb_space_systems`. start() then runs the startup in order: check_yamcs_server() checks the MDB and the storage
@@ -98,12 +104,30 @@ class YamcsTMTC(ABC):
         )
         self._tm_collector: TMCollector = TMCollector()  # TM parameters are defined by the inheriting controllers
 
+        self._tm_send_target = (yamcs_instance_conf.get("tm_send_address"), yamcs_instance_conf.get("tm_send_port"))
+        self._tm_transmitter: CcsdsTmTransmitter | None = None  # created by start(), once the MDB is checked
+
     def start(self, commands_conf) -> None:
         """Startup in Yamcs mode, once the controller is built."""
         self.check_yamcs_server()
         self._images_handler.prepare_buckets()
         self.setup_command_callbacks(commands_conf)
+        self._setup_tm_transport()
         self.start_transmitting_TM()
+
+    def _setup_tm_transport(self) -> None:
+        address, port = self._tm_send_target
+        if address is None or port is None:
+            raise ValueError("the CCSDS TM needs tm_send_address and tm_send_port in the mode yaml instance_conf")
+        packetizer = CcsdsTmPacketizer(self._mdb.tm_packets, self._mdb.tm_types)
+        self._tm_transmitter = CcsdsTmTransmitter(
+            packetizer, UdpTmSender(address, port), log=lambda message: print(message, flush=True)
+        )
+        print(
+            f"[Yamcs] TM as CCSDS packets to {address}:{port}: "
+            + ", ".join(f"{p['name']} (APID {p['apid']})" for p in packetizer.packets.values()),
+            flush=True,
+        )
 
     def check_yamcs_server(self) -> None:
         """Check the Yamcs server MDB and buckets against this robot and controller; raise if anything OmniLRS needs
@@ -142,9 +166,11 @@ class YamcsTMTC(ABC):
         """Start transmitting TM from the robot to Yamcs."""
         pass
 
+    def transmit_TM(self, snapshot: Mapping[str, Any]) -> None:
+        """Send a snapshot of the TM collector (TMCollector.take_snapshot) to Yamcs: every TM packet of the MDB whose
+        parameters all have a value, changed or not, generation time now (wall-clock UTC), see CcsdsTmTransmitter."""
+        self._tm_transmitter.transmit(snapshot, gentime=time.time())
+
+    # TODO: remove once Husky sends its TM through the TM collector (HuskyTransmitter is its only user)
     def transmit_to_yamcs(self, param_name, param_value):
         self._yamcs_processor.set_parameter_value(param_name, param_value)
-
-    def transmit_to_yamcs_in_batch(self, param_values: dict):
-        # sends all values in a single request, instead of one request per parameter
-        self._yamcs_processor.set_parameter_values(param_values)

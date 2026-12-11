@@ -7,18 +7,17 @@ from dataclasses import dataclass, field
 
 @dataclass
 class ServerMdb:
-    """What OmniLRS uses from the Yamcs server MDB (XTCE exported by the server, see MdbParsingService).
+    """What OmniLRS uses from the Yamcs server MDB (XTCE exported by the server)"""
 
-    space_systems: qualified names of every space system, e.g. "/Rover/camera/NavCam_left/streaming"
-    parameters: qualified names of every parameter, e.g. "/Rover/battery_charge"
-    commands: qualified command name -> {"name", "full_name", "root_system", "args": [{"name", "type", "spec"}]}
-    registry: wire command name (bytes) -> command, for decoding the TC payloads Yamcs sends over UDP
-    """
-
-    space_systems: set[str] = field(default_factory=set)
-    parameters: set[str] = field(default_factory=set)
-    commands: dict[str, dict] = field(default_factory=dict)
-    registry: dict[bytes, dict] = field(default_factory=dict)
+    space_systems: set[str] = field(default_factory=set) # qualified names of every space system, e.g. "/Rover/camera/NavCam_left/streaming
+    parameters: set[str] = field(default_factory=set) # qualified names of every parameter, e.g. "/Rover/battery_charge"
+    commands: dict[str, dict] = field(default_factory=dict) # qualified command name -> {"name", "full_name", "root_system", "args": [{"name", "type", "spec"}]}
+    registry: dict[bytes, dict] = field(default_factory=dict) # wire command name (bytes) -> command, for decoding the TC payloads Yamcs sends over UDP
+    tm_types: dict[str, dict] = field(default_factory=dict) # qualified parameter name -> encoding spec, for every parameter whose type has a data encoding OmniLRS 
+                                                            #   can write (see MdbParsingService._parse_tm_type); used to encode the TM packets
+    tm_packets: dict[str, dict] = field(default_factory=dict) # qualified name of every TM packet container -> {"name", "apid", "header_bits", "entries"}: the
+                                                                # containers restricted to a CCSDS APID, with the qualified names of their parameters in order (the entries of
+                                                                # the container itself; header_bits is the size of the entries of its base containers, i.e. the packet header)
 
     def merge(self, other: "ServerMdb") -> None:
         for wire_name, spec in other.registry.items():
@@ -31,17 +30,19 @@ class ServerMdb:
                     "UDP payload alone cannot disambiguate these commands."
                 )
             self.registry[wire_name] = spec
+        apids = {packet["apid"]: name for name, packet in self.tm_packets.items()}
+        for name, packet in other.tm_packets.items():
+            if apids.get(packet["apid"], name) != name:
+                raise ValueError(f"TM packets {apids[packet['apid']]!r} and {name!r} have the same APID {packet['apid']}")
         self.space_systems |= other.space_systems
         self.parameters |= other.parameters
         self.commands.update(other.commands)
+        self.tm_types.update(other.tm_types)
+        self.tm_packets.update(other.tm_packets)
 
 
 class MdbParsingService:
-    """Parses the XTCE that the Yamcs server exports (Yamcs >= 5.8, exportXTCE) into a ServerMdb.
-
-    Element namespaces are ignored. Wire sizes are read from the data encodings (IntegerDataEncoding,
-    FloatDataEncoding), as the server does not repeat them on the argument types.
-    """
+    """Parses the XTCE that the Yamcs server exports into a ServerMdb."""
 
     @classmethod
     def load_from_server(cls, mdb_client, space_systems: list[str]) -> ServerMdb:
@@ -63,12 +64,22 @@ class MdbParsingService:
 
         mdb = ServerMdb()
         type_table = {}
+        param_types = {}  # qualified parameter type name -> (element, path of its space system)
+        param_type_refs = {}  # qualified parameter name -> (parameterTypeRef, path of its space system)
+        containers = {}  # qualified container name -> (element, path of its space system)
         for path, system in systems:
             mdb.space_systems.add(path)
             for meta in _children(system, "TelemetryMetaData"):
                 for param_set in _children(meta, "ParameterSet"):
                     for param in _children(param_set, "Parameter"):
                         mdb.parameters.add(f"{path}/{param.attrib['name']}")
+                        param_type_refs[f"{path}/{param.attrib['name']}"] = (param.attrib["parameterTypeRef"], path)
+                for type_set in _children(meta, "ParameterTypeSet"):
+                    for param_type in type_set:
+                        param_types[f"{path}/{param_type.attrib['name']}"] = (param_type, path)
+                for container_set in _children(meta, "ContainerSet"):
+                    for container in _children(container_set, "SequenceContainer"):
+                        containers[f"{path}/{container.attrib['name']}"] = (container, path)
             for meta in _children(system, "CommandMetaData"):
                 for type_set in _children(meta, "ArgumentTypeSet"):
                     for arg_type in type_set:
@@ -81,7 +92,119 @@ class MdbParsingService:
                 for cmd_set in _children(meta, "MetaCommandSet"):
                     for cmd in _children(cmd_set, "MetaCommand"):
                         cls._add_command(mdb, cmd, path, type_table)
+
+        for name, (ref, path) in param_type_refs.items():
+            type_name = _resolve_ref(ref, path, param_types)
+            spec = cls._parse_tm_type(type_name, param_types) if type_name is not None else None
+            if spec is not None:
+                mdb.tm_types[name] = spec
+        cls._add_tm_packets(mdb, containers)
         return mdb
+
+    @classmethod
+    def _parse_tm_type(cls, type_name: str, param_types: dict) -> dict | None:
+        element, path = param_types[type_name]
+        kind = _tag(element)
+        if kind == "AggregateParameterType":
+            members = []
+            for member_list in _children(element, "MemberList"):
+                for member in _children(member_list, "Member"):
+                    member_type = _resolve_ref(member.attrib["typeRef"], path, param_types)
+                    spec = cls._parse_tm_type(member_type, param_types) if member_type is not None else None
+                    if spec is None:
+                        return None
+                    members.append((member.attrib["name"], spec))
+            return {"kind": "aggregate", "members": members}
+        if kind == "ArrayParameterType":
+            element_type = _resolve_ref(element.attrib["arrayTypeRef"], path, param_types)
+            spec = cls._parse_tm_type(element_type, param_types) if element_type is not None else None
+            dimensions = [dim for dim_list in _children(element, "DimensionList") for dim in _children(dim_list, "Dimension")]
+            if spec is None or len(dimensions) != 1:
+                return None
+            start = _fixed_value(_child(dimensions[0], "StartingIndex"))
+            end = _fixed_value(_child(dimensions[0], "EndingIndex"))
+            if start is None or end is None:
+                return None  # dynamic size
+            return {"kind": "array", "element": spec, "length": end - start + 1}
+        spec = cls._parse_argument_type(element)
+        if spec is None or spec["kind"] == "string":
+            return None
+        return spec
+
+    @classmethod
+    def _add_tm_packets(cls, mdb: ServerMdb, containers: dict) -> None:
+
+        def entries(name: str) -> list[str]:
+            element, path = containers[name]
+            refs = [
+                entry.attrib["parameterRef"]
+                for entry_list in _children(element, "EntryList")
+                for entry in entry_list
+                if _tag(entry) == "ParameterRefEntry"
+            ]
+            others = [
+                _tag(entry)
+                for entry_list in _children(element, "EntryList")
+                for entry in entry_list
+                if _tag(entry) != "ParameterRefEntry"
+            ]
+            if others:
+                raise ValueError(f"TM container {name!r}: unsupported entries {others} (only ParameterRefEntry)")
+            resolved = []
+            for ref in refs:
+                param = _resolve_ref(ref, path, mdb.parameters)
+                if param is None:
+                    raise ValueError(f"TM container {name!r}: unknown parameter {ref!r}")
+                resolved.append(param)
+            return resolved
+
+        def base_of(name: str) -> tuple[str | None, int | None]:
+            """(qualified base container name, APID of the restriction criteria) of a container."""
+            element, path = containers[name]
+            base = _child(element, "BaseContainer")
+            if base is None:
+                return None, None
+            base_name = _resolve_ref(base.attrib["containerRef"], path, containers)
+            if base_name is None:
+                raise ValueError(f"TM container {name!r}: unknown base container {base.attrib['containerRef']!r}")
+            apid = None
+            for condition in base.iter():
+                if _tag(condition) != "Condition":
+                    continue
+                ref = _child(condition, "ParameterInstanceRef")
+                operator = _child(condition, "ComparisonOperator")
+                value = _child(condition, "Value")
+                if ref is None or value is None or not ref.attrib.get("parameterRef", "").endswith("apid"):
+                    continue
+                if operator is not None and operator.text.strip() != "==":
+                    continue
+                apid = int(value.text.strip())
+            return base_name, apid
+
+        for name in containers:
+            base_name, apid = base_of(name)
+            if apid is None:
+                continue
+            header = []
+            seen = {name}
+            while base_name is not None:
+                if base_name in seen:
+                    raise ValueError(f"TM container {name!r}: cyclic base containers")
+                seen.add(base_name)
+                header = entries(base_name) + header
+                base_name, _ = base_of(base_name)
+            header_bits = 0
+            for param in header:
+                spec = mdb.tm_types.get(param)
+                if spec is None:
+                    raise ValueError(f"TM container {name!r}: header parameter {param!r} has no data encoding")
+                header_bits += _size_bits(spec)
+            mdb.tm_packets[name] = {
+                "name": name.rsplit("/", 1)[-1],
+                "apid": apid,
+                "header_bits": header_bits,
+                "entries": entries(name),
+            }
 
     @classmethod
     def _collect_space_systems(cls, system, path, out):
@@ -91,7 +214,8 @@ class MdbParsingService:
 
     @staticmethod
     def _parse_argument_type(arg_type) -> dict | None:
-        kind = _tag(arg_type)
+        """Spec of a scalar argument type, or of the same scalar parameter type (e.g. IntegerParameterType)."""
+        kind = _tag(arg_type).replace("ParameterType", "ArgumentType")
 
         if kind in ("EnumeratedArgumentType", "BooleanArgumentType", "IntegerArgumentType"):
             enc = _child(arg_type, "IntegerDataEncoding")
@@ -290,6 +414,20 @@ def _children(element, name: str) -> list:
 
 def _child(element, name: str):
     return next(iter(_children(element, name)), None)
+
+
+def _fixed_value(element) -> int | None:
+    fixed = _child(element, "FixedValue") if element is not None else None
+    return int(fixed.text.strip()) if fixed is not None and fixed.text else None
+
+
+def _size_bits(spec: dict) -> int:
+    """Encoded size of a TM encoding spec (ServerMdb.tm_types)."""
+    if spec["kind"] == "aggregate":
+        return sum(_size_bits(member) for _, member in spec["members"])
+    if spec["kind"] == "array":
+        return spec["length"] * _size_bits(spec["element"])
+    return spec["size_bits"]
 
 
 def _byte_order(encoding) -> str:

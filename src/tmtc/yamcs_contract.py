@@ -53,7 +53,10 @@ def check_contract(
     streaming_fields: streaming telemetry sent per rgba camera (STREAMING_FIELDS of the robot's tmtc/enums.py);
     yamcs_conf: controller yaml `yamcs_tmtc`;
     command_args: commands-yaml key -> argument names its handler takes (the controller's command_handlers()),
-    or None to skip that check (the standalone check cannot import the controllers, which need Isaac Sim)."""
+    or None to skip that check (the standalone check cannot import the controllers, which need Isaac Sim).
+    The TM is sent as CCSDS packets: every TM parameter OmniLRS collects (controller yaml `parameters` and the
+    streaming telemetry) must be in a TM packet of the MDB with an encoding OmniLRS can write, and every parameter of
+    a TM packet must be collected (a packet is only sent once all its parameters have a value)."""
     report = ContractReport()
 
     def expect(present: bool, item: str) -> None:
@@ -79,6 +82,8 @@ def check_contract(
     # Hand-written controller yaml paths
     for param in yamcs_conf["parameters"].values():
         expect(param in mdb.parameters, f"parameter {param}")
+
+    _check_tm_packets(mdb, cameras, streaming_fields, yamcs_conf, expect)
     commands_conf = yamcs_conf["commands"]
     for command in commands_conf.values():
         expect(command in mdb.commands, f"command {command}")
@@ -134,3 +139,23 @@ def check_contract(
             report.extra.append(f"space system {system} (camera {parts[0]} does not produce {parts[1]} images)")
 
     return report
+
+
+def _check_tm_packets(mdb: ServerMdb, cameras, streaming_fields: Iterable[str], yamcs_conf: Mapping, expect) -> None:
+    """TM over CCSDS packets: what OmniLRS collects against the TM packets of the MDB (ServerMdb.tm_packets)."""
+    collected = list(yamcs_conf["parameters"].values()) + [
+        yamcs_naming.streaming_param(camera.name, streaming_field)
+        for camera in cameras
+        if camera.has_type("rgba")
+        for streaming_field in streaming_fields
+    ]
+    in_packets = {param for packet in mdb.tm_packets.values() for param in packet["entries"]}
+    for param in collected:
+        if param not in mdb.parameters:
+            continue  # already reported as missing
+        expect(param in in_packets, f"TM packet with parameter {param} (MDB generated with --tm-local?)")
+        expect(param in mdb.tm_types, f"data encoding of parameter {param}")
+    collected_set = set(collected)
+    for packet in mdb.tm_packets.values():
+        for param in packet["entries"]:
+            expect(param in collected_set, f"OmniLRS TM parameter {param} of TM packet {packet['name']} (never sent)")

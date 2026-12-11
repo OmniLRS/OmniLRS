@@ -12,8 +12,8 @@ robots_settings:
     # (name + type) by src/tmtc/yamcs_naming.py, the same module the Yamcs server MDB and bucket generator uses.
     mdb_space_systems: ["/Rover", "/Lander", "/Admin"] # fetched from the Yamcs server at startup
     intervals:
-      robot_stats: 1
-      tm_transmission: 2
+      robot_stats: 0.5
+      tm_transmission: 1 # simulation secons -> 3-4s in real life 
       camera_streaming: 1
     camera_compression: # defaults, one model instance per streaming (rgba) camera
       bitrate: 100_000 # Target bits/s with Video Buffering Verifier (VBV) constraints
