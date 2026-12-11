@@ -152,3 +152,42 @@ def test_no_data_images_use_the_resolution_of_each_bucket(tmp_path):
         f"{ONCOMMAND}_0000.png": (8, 6),
         "images_lander_0000.png": (5, 2),
     }
+
+
+class FakeImageryTransmitter:
+    def __init__(self, buckets, ok=True):
+        self.buckets, self.ok, self.sent = buckets, ok, []
+
+    def handles(self, bucket_name):
+        return bucket_name in self.buckets
+
+    def transmit(self, bucket_name, image_number, data, gentime):
+        assert data[:8] == b"\x89PNG\r\n\x1a\n"
+        self.sent.append((bucket_name, image_number))
+        return self.ok
+
+
+def test_streaming_images_go_to_the_imagery_transmitter_and_the_others_to_their_bucket():
+    storage = FakeStorage()
+    handler, processor = _handler(storage)
+    transmitter = FakeImageryTransmitter({STREAMING})
+    handler.set_streaming_imagery_transmitter(transmitter)
+
+    handler.save_camera_image(_image(), camera_name="NavCam_left", kind="streaming")
+    handler.save_camera_image(_image(), camera_name="NavCam_left", kind="streaming")
+    handler.save_camera_image(_image(), camera_name="NavCam_left", kind="oncommand")
+
+    # Yamcs stores the streaming images and sets their metadata: nothing over HTTP for them
+    assert transmitter.sent == [(STREAMING, 0), (STREAMING, 1)]
+    assert storage.buckets[STREAMING] == []
+    assert storage.buckets[ONCOMMAND] == [f"{ONCOMMAND}_0000.png"]
+    assert all(not name.startswith(yamcs_naming.meta_path("NavCam_left", "streaming")) for name in processor.values)
+
+
+def test_streaming_image_not_sent_keeps_its_number():
+    handler, _ = _handler(FakeStorage())
+    transmitter = FakeImageryTransmitter({STREAMING}, ok=False)
+    handler.set_streaming_imagery_transmitter(transmitter)
+    handler.save_camera_image(_image(), camera_name="NavCam_left", kind="streaming")
+    handler.save_camera_image(_image(), camera_name="NavCam_left", kind="streaming")
+    assert transmitter.sent == [(STREAMING, 0), (STREAMING, 0)]

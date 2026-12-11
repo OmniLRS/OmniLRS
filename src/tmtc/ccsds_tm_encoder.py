@@ -28,7 +28,11 @@ SECONDARY_HEADER_BYTES = 6
 HEADER_BITS = 8 * (PRIMARY_HEADER_BYTES + SECONDARY_HEADER_BYTES)
 MAX_APID = (1 << 11) - 1
 SEQUENCE_COUNT_MODULO = 1 << 14
-STANDALONE = 0b11  # sequence flags: the packet is not segmented
+# Sequence flags: a packet is standalone, or one segment of a larger unit of user data (e.g. a streaming image)
+CONTINUATION = 0b00
+FIRST_SEGMENT = 0b01
+LAST_SEGMENT = 0b10
+STANDALONE = 0b11
 MAX_PACKET_BYTES = 65542  # packet data length is 16 bits: up to 65536 bytes after the primary header
 
 
@@ -109,14 +113,16 @@ def _encode_int(spec: dict, raw: int, signed: bool, name: str) -> bytes:
         raise ValueError(f"{name}: {raw} does not fit a {kind} {size_bits}-bit integer") from exc
 
 
-def primary_header(apid: int, sequence_count: int, data_length: int) -> bytes:
+def primary_header(apid: int, sequence_count: int, data_length: int, sequence_flags: int = STANDALONE) -> bytes:
     """Primary header of a TM packet with a secondary header; data_length is the number of bytes after it."""
     if not 0 <= apid <= MAX_APID:
         raise ValueError(f"APID {apid} out of range 0..{MAX_APID}")
     if not 1 <= data_length <= MAX_PACKET_BYTES - PRIMARY_HEADER_BYTES:
         raise ValueError(f"packet data length {data_length} out of range")
     packet_id = (0 << 13) | (0 << 12) | (1 << 11) | apid  # version 0, type TM, secondary header present
-    sequence = (STANDALONE << 14) | (sequence_count % SEQUENCE_COUNT_MODULO)
+    if sequence_flags not in (CONTINUATION, FIRST_SEGMENT, LAST_SEGMENT, STANDALONE):
+        raise ValueError(f"sequence flags {sequence_flags} out of range")
+    sequence = (sequence_flags << 14) | (sequence_count % SEQUENCE_COUNT_MODULO)
     return struct.pack(">HHH", packet_id, sequence, data_length - 1)
 
 

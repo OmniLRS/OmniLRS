@@ -8,4 +8,12 @@ instance_conf:
   # TM: CCSDS packets over UDP to the Yamcs TM link (udp-in), with the layout of the server MDB TM packets
   tm_send_address: "127.0.0.1"
   tm_send_port: 10026
+  # Streaming images: CCSDS packets over UDP to their own Yamcs link (imagery-in), reassembled into the buckets by
+  # Yamcs; one UDP datagram per fragment of at most imagery_max_payload_size bytes of the PNG
+  imagery_send_address: "127.0.0.1"
+  imagery_send_port: 10027
+  imagery_max_payload_size: 4096
+  # Rate at which the packets are sent (bits/s), as a link of that rate would: sent at once, an image overflows the
+  # receive buffer of the Yamcs link. 8 Mbit/s carries a 320x240 PNG (up to ~230 kB) in about 0.2 s
+  imagery_bitrate: 8_000_000
   url_full_nginx: "https://workshop.jaops.com/yamcs" #workshop husky

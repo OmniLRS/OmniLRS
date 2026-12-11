@@ -9,6 +9,7 @@ from typing import Any, Callable, Mapping
 
 from yamcs.client import YamcsClient
 
+from src.tmtc import yamcs_naming
 from src.tmtc.ccsds_tm_encoder import CcsdsTmPacketizer, CcsdsTmTransmitter, UdpTmSender
 from src.tmtc.commands_handler import CommandsHandler, check_camera_argument
 from src.tmtc.drive_handler import DriveHandler
@@ -16,6 +17,7 @@ from src.tmtc.images_handler import ImagesHandler
 from src.tmtc.intervals_handler import IntervalsHandler
 from src.tmtc.mdb_parsing_service import MdbParsingService, ServerMdb
 from src.tmtc.obc_handler import ObcHandler
+from src.tmtc.streaming_imagery_transmitter import StreamingImageryTransmitter
 from src.tmtc.tm_collector import TMCollector
 from src.tmtc.yamcs_contract import check_contract
 
@@ -49,6 +51,8 @@ class YamcsTMTC(ABC):
     TM transport (see transmit_TM): the TM packets of the server MDB (ServerMdb.tm_packets), encoded by
         CcsdsTmPacketizer and sent over UDP to the Yamcs TM link (tm_send_address:tm_send_port of the mode yaml
         instance_conf, link udp-in)
+    Streaming images: CCSDS packets over UDP to their own Yamcs link (imagery_send_address:imagery_send_port, link
+        imagery-in), see StreamingImageryTransmitter; the other images are uploaded to their bucket over HTTP
 
     At construction the MDB (TM/TC definitions) is fetched from the Yamcs server for the space systems listed in
     `mdb_space_systems`. start() then runs the startup in order: check_yamcs_server() checks the MDB and the storage
@@ -105,6 +109,12 @@ class YamcsTMTC(ABC):
         self._tm_collector: TMCollector = TMCollector()  # TM parameters are defined by the inheriting controllers
 
         self._tm_send_target = (yamcs_instance_conf.get("tm_send_address"), yamcs_instance_conf.get("tm_send_port"))
+        self._imagery_send_target = (
+            yamcs_instance_conf.get("imagery_send_address"),
+            yamcs_instance_conf.get("imagery_send_port"),
+        )
+        self._imagery_max_payload_size = yamcs_instance_conf.get("imagery_max_payload_size", 4096)
+        self._imagery_bitrate = yamcs_instance_conf.get("imagery_bitrate", 8_000_000)
         self._tm_transmitter: CcsdsTmTransmitter | None = None  # created by start(), once the MDB is checked
 
     def start(self, commands_conf) -> None:
@@ -113,6 +123,7 @@ class YamcsTMTC(ABC):
         self._images_handler.prepare_buckets()
         self.setup_command_callbacks(commands_conf)
         self._setup_tm_transport()
+        self._setup_streaming_imagery()
         self.start_transmitting_TM()
 
     def _setup_tm_transport(self) -> None:
@@ -126,6 +137,28 @@ class YamcsTMTC(ABC):
         print(
             f"[Yamcs] TM as CCSDS packets to {address}:{port}: "
             + ", ".join(f"{p['name']} (APID {p['apid']})" for p in packetizer.packets.values()),
+            flush=True,
+        )
+
+    def _setup_streaming_imagery(self) -> None:
+        address, port = self._imagery_send_target
+        if address is None or port is None:
+            raise ValueError(
+                "the streaming images need imagery_send_address and imagery_send_port in the mode yaml instance_conf"
+            )
+        cameras = yamcs_naming.streaming_imagery_apids(self._robot.cameras)
+        transmitter = StreamingImageryTransmitter(
+            {bucket: apid for _, apid, bucket, _ in cameras},
+            UdpTmSender(address, port),
+            self._imagery_max_payload_size,
+            log=lambda message: print(message, flush=True),
+            bitrate=self._imagery_bitrate,
+        )
+        self._images_handler.set_streaming_imagery_transmitter(transmitter)
+        print(
+            f"[Yamcs] streaming images as CCSDS packets to {address}:{port} "
+            f"(fragments of {self._imagery_max_payload_size} bytes at {self._imagery_bitrate / 1e6:g} Mbit/s): "
+            + ", ".join(f"{camera} (APID {apid})" for camera, apid, _, _ in cameras),
             flush=True,
         )
 

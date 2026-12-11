@@ -105,6 +105,10 @@ Image metadata (`number`, `name`, `url_*`) is still set over the HTTP API (`Imag
 
 The TM collector values are not sent over the HTTP API: a rover MDB generated with `--tm-local` (local parameters, no packets) fails the startup check. Only the Husky TM still is (`HuskyTransmitter`, which does not use the TM collector yet).
 
+### Streaming images over their own CCSDS link
+
+Streaming images do not go through the HTTP upload: `ImagesHandler._save` hands the PNG of every streaming bucket (the frame after `CameraCompressionModel`, with its simulated loss) to `StreamingImageryTransmitter` (`src/tmtc/streaming_imagery_transmitter.py`, set up by `YamcsTMTC._setup_streaming_imagery`). It cuts the PNG into CCSDS packets (segmentation sequence flags, then image number, fragment index and fragment count) of at most `imagery_max_payload_size` bytes and sends them, paced at `imagery_bitrate` by a background thread, to `imagery_send_address:imagery_send_port` of `cfg/mode/Yamcs.yaml`: the Yamcs `imagery-in` link, separate from the TM link. One APID per rgba camera, `yamcs_naming.streaming_imagery_apids` (120 + its index among the rgba cameras). On the Yamcs side, `StreamingImageryService` (Java) reassembles the images into the camera's streaming bucket under the same name and sets the same metadata parameters as an HTTP upload, so the dashboards are unchanged. An image with a lost fragment is dropped there and reported as an event. The other images (on-command, depth, lander, monitoring, payload) are still uploaded over HTTP.
+
 ## 3. How camera telemetry and buckets get checked
 
 OmniLRS builds an expected set and compares it with the MDB and the storage buckets of the server. Example for Pragyaan:

@@ -4,6 +4,7 @@ __email__ = "ljburtz@jaops.com"
 
 import io
 import re
+import time
 
 from PIL import Image
 
@@ -23,6 +24,9 @@ class ImagesHandler:
     Each image is encoded as PNG in memory and uploaded; then number, name and url_* are set under the bucket's
     metadata space system. A failed upload (e.g. a full bucket) is logged and skipped, so it never stops the interval
     or TC thread that saved the image.
+    Streaming images are the exception, once set_streaming_imagery_transmitter() is called: their PNG is sent as CCSDS
+    packets on the Yamcs imagery link (src/tmtc/streaming_imagery_transmitter.py), and Yamcs stores it in the bucket
+    and sets the metadata parameters. Their numbering and name stay the same.
     At startup, the camera handlers upload the no-data image to their buckets (snap_no_data_camera_images,
     snap_no_data_image), resized to the resolution of the bucket's images.
     """
@@ -36,6 +40,7 @@ class ImagesHandler:
         self._storage = storage_client
         self._yamcs_processor = yamcs_processor
         self._yamcs_address = yamcs_address
+        self._streaming_imagery = None  # StreamingImageryTransmitter, see set_streaming_imagery_transmitter
         self.URL_FULL_NGINX = url_full_nginx
         self._NO_DATA_IMAGE_PATH = images_conf["no_data_image_path"]
         self._clear_on_startup = images_conf.get("clear_buckets_on_startup", True)
@@ -106,6 +111,9 @@ class ImagesHandler:
     def _no_data_image(self, resolution) -> Image.Image:
         return Image.open(self._NO_DATA_IMAGE_PATH).convert("RGB").resize(tuple(resolution))
 
+    def set_streaming_imagery_transmitter(self, transmitter) -> None:
+        self._streaming_imagery = transmitter
+
     def save_camera_image(self, image: Image.Image, camera_name: str, kind: str):
         """Image of a robot camera; kind is one of yamcs_naming.camera_kinds(camera)."""
         self._save(image, yamcs_naming.bucket_name(camera_name, kind))
@@ -119,6 +127,11 @@ class ImagesHandler:
         png = io.BytesIO()
         image.save(png, format="PNG")
         png.seek(0)
+        if self._streaming_imagery is not None and self._streaming_imagery.handles(bucket_name):
+            # Yamcs stores the reassembled image as image_name and sets the metadata parameters
+            if self._streaming_imagery.transmit(bucket_name, self._counter[bucket_name], png.getvalue(), time.time()):
+                self._counter[bucket_name] += 1
+            return
         try:
             self._storage.upload_object(bucket_name, image_name, png, content_type="image/png")
         except Exception as e:
