@@ -133,6 +133,11 @@ class YamcsTMTC(ABC):
                 path, check_camera_argument(handler, path, args, self._robot.cameras), args=args
             )
 
+    def apply_queued_commands(self, environment) -> None:
+        """Hook called by the Yamcs simulation loop between physics steps, with the environment controller.
+        Controllers whose command handlers edit the physics or the scene queue those commands and run them here (see
+        PragyaanController). Controllers without such commands, like HuskyController, keep this empty default."""
+
     @abstractmethod
     def start_transmitting_data(self):
         """Start streaming data from the robot to Yamcs."""

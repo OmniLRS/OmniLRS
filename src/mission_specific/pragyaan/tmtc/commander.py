@@ -3,6 +3,9 @@ __maintainer__ = "Louis Burtz"
 __email__ = "ljburtz@jaops.com"
 
 from functools import partial
+from math import hypot, isfinite
+
+from scipy.spatial.transform import Rotation
 
 from src.configurations.robot_camera_confs import cameras_of_type
 from src.mission_specific.pragyaan.tmtc.camera_handler import PragyaanCameraHandler
@@ -31,6 +34,9 @@ class PragyaanCommander:
     SOLAR_PANEL_ANGLE_STOWED = -80
     # The solar panel state changes only once the measured angle is this close (deg) to the deployed or stowed angle.
     SOLAR_PANEL_ANGLE_TOLERANCE = 10
+    # Teleport destinations closer than this to the lander origin (m) are refused. The Vikram lander alone reaches
+    # 3.45 m from its origin; adding about half the rover's diagonal gives 4 m.
+    TELEPORT_LANDER_KEEP_OUT = 4.0
 
     def __init__(
         self,
@@ -55,6 +61,59 @@ class PragyaanCommander:
     def snap_apxs(self):
         power_state = self._robot.subsystems.get_device_power_state(CommonDevice.APXS)
         self._payload_handler.snap_apxs(power_state)
+
+    # Teleport and demo reset edit the articulation, the stage and the onboard models: PragyaanController queues them
+    # for the simulation loop, which runs them between physics steps with the environment controller.
+
+    def teleport_rover(self, environment, x: float, y: float) -> None:
+        """Move the rover to (x, y) m from the lander, along the world axes, at the spawn height above the terrain,
+        upright with its current heading, and stop it: the drive is cancelled and every velocity is zero.
+        (0, 0) restores the spawn pose; any other destination within TELEPORT_LANDER_KEEP_OUT of the lander is refused."""
+        destination = (x, y)
+        if not all(isfinite(value) for value in destination):
+            raise ValueError("Teleport coordinates must be finite")
+        if destination != (0.0, 0.0) and hypot(x, y) < self.TELEPORT_LANDER_KEEP_OUT:
+            raise ValueError(
+                f"Teleport destination {destination} is within {self.TELEPORT_LANDER_KEEP_OUT} m of the lander"
+            )
+
+        self._drive_handler.stop_robot()
+        if destination == (0.0, 0.0):
+            self._robot.reset()
+        else:
+            # Yamcs reports position relative to the lander, with the world axes.
+            lander_x, lander_y, _ = self._robot.subsystems.get_lander_position()
+            world_xy = (lander_x + x, lander_y + y)
+            # Same clearance above the terrain as the spawn (pose.height_above_terrain_override when it is set).
+            spawn = self._robot.reset_position
+            clearance = spawn[2] - environment.get_terrain_height((spawn[0], spawn[1]))
+            world_position = [*world_xy, environment.get_terrain_height(world_xy) + clearance]
+            # Keep the heading (yaw about the world z axis) and drop roll and pitch, so the rover lands on its wheels.
+            _, orientation = self._robot.get_pose()
+            yaw = Rotation.from_quat(orientation).as_euler("ZYX")[0]
+            self._robot.teleport(world_position, Rotation.from_euler("z", yaw).as_quat())
+        self._robot.control.zero_joint_velocities()
+        self._robot.control.apply_pending()
+
+    def reset_demo(self, environment) -> None:
+        """Restore the startup state of the rover, its onboard models and camera logic, and return the stellar engine
+        (sun and earth) to its start date, keeping the session and its Yamcs history."""
+        # Scene: spawn pose and joints with the solar panel stowed, drive stopped.
+        self._robot.reset_physics(solar_panel_angle_deg=self.SOLAR_PANEL_ANGLE_STOWED)
+        self._drive_handler.stop_robot()
+        self._robot.control.apply_pending()
+        if hasattr(environment, "reset_stellar_engine"):
+            environment.reset_stellar_engine()
+
+        # Onboard models and camera codecs. The whole reset runs on the simulation thread, like the telemetry intervals
+        # (IntervalsHandler), so no interval reads them while they are replaced.
+        for camera_name in cameras_of_type(self._robot.cameras, "rgba"):
+            self.set_activity_of_camera_streaming(camera_name, PragyaanYamcsArguments.STOP.value)
+        self.set_activity_of_neutron_streaming(PowerState.OFF)
+        self._robot.subsystems.reset_state()
+        self._camera_handler.reset_compression()
+        self._camera_handler.transmit_no_data_images(include_monitoring=False)
+        self._payload_handler.snap_apxs(no_data=True)
 
     def inject_fault(self):
         self._robot.subsystems.set_device_health_state(CommonDevice.MOTOR_CONTROLLER, HealthState.FAULT)

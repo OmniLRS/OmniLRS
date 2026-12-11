@@ -107,4 +107,6 @@ robots_settings:
       admin_battery_percentage: "/Admin/admin_set_battery_percentage"
       admin_water_detection: "/Admin/admin_water_detection"
       admin_inject_fault: "/Admin/admin_inject_fault"
+      admin_teleport_rover: "/Admin/admin_teleport_rover"
+      admin_reset_demo: "/Admin/admin_reset_demo"
       lander_camera_capture_high: "/Lander/camera/lander_camera_capture"
