@@ -98,6 +98,10 @@ ros2 = "python run.py mode=ROS2 environment=lunalab"
 [feature.yamcs.pypi-dependencies]
 yamcs-client = "*"
 pyyaml = "*"
+# CFDP file transfer of the images (src/tmtc/cfdp_file_transmitter.py). fastcrc pinned to the series spacepackets
+# requires: left free, the resolver picks a newer fastcrc and fails
+cfdp-py = ">=0.7,<0.8"
+fastcrc = "~=0.3.0"
 
 [feature.yamcs.tasks]
 yamcs = "python run.py mode=Yamcs environment=lunaryard_40m_workshop robot=pragyaan controller=pragyaan-controller"
@@ -162,6 +166,9 @@ numpy = "*"
 pandas = "*"
 opencv-python-headless = "*"
 scipy = "*"
+# test_cfdp_file_transmitter (see feature.yamcs)
+cfdp-py = ">=0.7,<0.8"
+fastcrc = "~=0.3.0"
 
 [feature.test-unit.tasks]
 test-unit = "pytest -v test/unit"

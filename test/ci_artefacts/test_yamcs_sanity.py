@@ -430,7 +430,8 @@ def test_telemetry_camera_exists(telemetry):
 
 
 def test_telemetry_image_metadata_for_every_camera_and_kind(telemetry, camera_image_meta_paths):
-    # OmniLRS uploads a "no data" image to every bucket at startup, which sets <meta path>/number etc.
+    # OmniLRS sends a "no data" image to every bucket at startup (imagery-in or CFDP link); Yamcs stores it and sets
+    # <meta path>/number etc.
     assert camera_image_meta_paths, f"No camera image buckets computed for robot {ROBOT!r}"
     missing = [path for path in camera_image_meta_paths if telemetry.get(f"{path}/number") is None]
     assert not missing, f"No image metadata from this sim run for {missing}"

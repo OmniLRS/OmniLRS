@@ -64,7 +64,7 @@ def check_contract(
         if not present and item not in report.missing:
             report.missing.append(item)
 
-    # Every bucket OmniLRS uploads to, with its image metadata (number, name, url_*)
+    # Every bucket OmniLRS sends images to, with its image metadata (number, name, url_*)
     used_buckets = camera_naming.image_buckets(cameras, yamcs_conf)
     for bucket_name, path in used_buckets:
         expect(bucket_name in buckets, f"bucket {bucket_name}")

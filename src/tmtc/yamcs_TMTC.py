@@ -11,6 +11,7 @@ from yamcs.client import YamcsClient
 
 from src.tmtc import camera_naming
 from src.tmtc.ccsds_tm_encoder import CcsdsTmPacketizer, CcsdsTmTransmitter, UdpTmSender
+from src.tmtc.cfdp_file_transmitter import CfdpFileTransmitter, UdpPduReceiver
 from src.tmtc.commands_handler import CommandsHandler, check_camera_argument
 from src.tmtc.drive_handler import DriveHandler
 from src.tmtc.images_handler import ImagesHandler
@@ -52,7 +53,11 @@ class YamcsTMTC(ABC):
         CcsdsTmPacketizer and sent over UDP to the Yamcs TM link (tm_send_address:tm_send_port of the mode yaml
         instance_conf, link udp-in)
     Streaming images: CCSDS packets over UDP to their own Yamcs link (imagery_send_address:imagery_send_port, link
-        imagery-in), see StreamingImageryTransmitter; the other images are uploaded to their bucket over HTTP
+        imagery-in), see StreamingImageryTransmitter
+    Other images (on-command, depth, lander, monitoring, payload): files over CFDP class 2, PDUs over UDP to the Yamcs
+        cfdp-in link (cfdp_send_address:cfdp_send_port) and back from its cfdp-out link (cfdp_receive_address:
+        cfdp_receive_port), see CfdpFileTransmitter
+    The Yamcs HTTP API is only used for setup: fetching the MDB, the startup check and preparing the image buckets.
 
     At construction the MDB (TM/TC definitions) is fetched from the Yamcs server for the space systems listed in
     `mdb_space_systems`. start() then runs the startup in order: check_yamcs_server() checks the MDB and the storage
@@ -98,14 +103,7 @@ class YamcsTMTC(ABC):
         self._commands_handler: CommandsHandler = CommandsHandler(
             self._yamcs_processor, yamcs_instance_conf, self._mdb.registry
         )
-        self._images_handler: ImagesHandler = ImagesHandler(
-            self._storage,
-            self._yamcs_processor,
-            yamcs_instance_conf["address"],
-            yamcs_conf["images"],
-            yamcs_instance_conf["url_full_nginx"],
-            robot.cameras,
-        )
+        self._images_handler: ImagesHandler = ImagesHandler(self._storage, yamcs_conf["images"], robot.cameras)
         self._tm_collector: TMCollector = TMCollector()  # TM parameters are defined by the inheriting controllers
 
         self._tm_send_target = (yamcs_instance_conf.get("tm_send_address"), yamcs_instance_conf.get("tm_send_port"))
@@ -113,8 +111,9 @@ class YamcsTMTC(ABC):
             yamcs_instance_conf.get("imagery_send_address"),
             yamcs_instance_conf.get("imagery_send_port"),
         )
-        self._imagery_max_payload_size = yamcs_instance_conf.get("imagery_max_payload_size", 4096)
-        self._imagery_bitrate = yamcs_instance_conf.get("imagery_bitrate", 8_000_000)
+        self._imagery_max_payload_size = yamcs_instance_conf.get("imagery_max_payload_size")
+        self._imagery_bitrate = yamcs_instance_conf.get("imagery_bitrate")
+        self._yamcs_instance_conf = yamcs_instance_conf  # CFDP settings (cfdp_*), see _setup_file_transfer
         self._tm_transmitter: CcsdsTmTransmitter | None = None  # created by start(), once the MDB is checked
 
     def start(self, commands_conf) -> None:
@@ -124,6 +123,7 @@ class YamcsTMTC(ABC):
         self.setup_command_callbacks(commands_conf)
         self._setup_tm_transport()
         self._setup_streaming_imagery()
+        self._setup_file_transfer()
         self.start_transmitting_TM()
 
     def _setup_tm_transport(self) -> None:
@@ -142,10 +142,15 @@ class YamcsTMTC(ABC):
 
     def _setup_streaming_imagery(self) -> None:
         address, port = self._imagery_send_target
-        if address is None or port is None:
-            raise ValueError(
-                "the streaming images need imagery_send_address and imagery_send_port in the mode yaml instance_conf"
-            )
+        settings = {
+            "imagery_send_address": address,
+            "imagery_send_port": port,
+            "imagery_max_payload_size": self._imagery_max_payload_size,
+            "imagery_bitrate": self._imagery_bitrate,
+        }
+        missing = [key for key, value in settings.items() if value is None]
+        if missing:
+            raise ValueError(f"the streaming images need {', '.join(missing)} in the mode yaml instance_conf")
         cameras = camera_naming.streaming_imagery_apids(self._robot.cameras)
         transmitter = StreamingImageryTransmitter(
             {bucket: apid for _, apid, bucket, _ in cameras},
@@ -159,6 +164,33 @@ class YamcsTMTC(ABC):
             f"[Yamcs] streaming images as CCSDS packets to {address}:{port} "
             f"(fragments of {self._imagery_max_payload_size} bytes at {self._imagery_bitrate / 1e6:g} Mbit/s): "
             + ", ".join(f"{camera} (APID {apid})" for camera, apid, _, _ in cameras),
+            flush=True,
+        )
+
+    def _setup_file_transfer(self) -> None:
+        conf = self._yamcs_instance_conf
+        keys = ("cfdp_send_address", "cfdp_send_port", "cfdp_receive_address", "cfdp_receive_port", "cfdp_apid")
+        keys += ("cfdp_local_entity_id", "cfdp_remote_entity_id", "cfdp_max_pdu_size", "cfdp_bitrate")
+        missing = [key for key in keys if conf.get(key) is None]
+        if missing:
+            raise ValueError(f"the images sent over CFDP need {', '.join(missing)} in the mode yaml instance_conf")
+        bitrate = conf["cfdp_bitrate"]
+        max_pdu_size = conf["cfdp_max_pdu_size"]
+        transmitter = CfdpFileTransmitter(
+            UdpTmSender(conf["cfdp_send_address"], conf["cfdp_send_port"]),
+            UdpPduReceiver(conf["cfdp_receive_address"], conf["cfdp_receive_port"]),
+            local_entity_id=conf["cfdp_local_entity_id"],
+            remote_entity_id=conf["cfdp_remote_entity_id"],
+            apid=conf["cfdp_apid"],
+            max_pdu_size=max_pdu_size,
+            bitrate=bitrate,
+            log=lambda message: print(message, flush=True),
+        )
+        self._images_handler.set_file_transmitter(transmitter)
+        print(
+            f"[Yamcs] other images as CFDP class 2 files to {conf['cfdp_send_address']}:{conf['cfdp_send_port']}, "
+            f"replies on {conf['cfdp_receive_address']}:{conf['cfdp_receive_port']} (APID {conf['cfdp_apid']}, "
+            f"PDUs of up to {max_pdu_size} bytes at {bitrate / 1e6:g} Mbit/s)",
             flush=True,
         )
 

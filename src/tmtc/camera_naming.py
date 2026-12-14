@@ -26,7 +26,7 @@ IMAGE_META_FIELDS = ("number", "name", "url_storage", "url_full", "url_full_ngin
 # camera: STREAMING_IMAGERY_APID_BASE + the index of the camera among the rgba cameras of the robot yaml. The Yamcs
 # side (StreamingImageryService) reassembles them into the camera's streaming bucket.
 STREAMING_IMAGERY_APID_BASE = 120
-STREAMING_IMAGERY_MAX_CAMERAS = 10  # APIDs 120-129; 130 and up are free for other packets
+STREAMING_IMAGERY_MAX_CAMERAS = 10  # APIDs 120-129; 130 is the CFDP link (cfdp_apid of cfg/mode/Yamcs.yaml)
 
 # Camera commands (MDB command name -> camera type its camera_name argument accepts).
 CAMERA_COMMAND_TYPE = {
@@ -89,7 +89,7 @@ def camera_buckets(cameras: Iterable) -> list[tuple[str, str, str, str]]:
 
 
 def image_buckets(cameras: Iterable, yamcs_tmtc: Mapping) -> list[tuple[str, str]]:
-    """(bucket name, metadata space system) of every image bucket OmniLRS uploads to: the cameras' buckets, then the
+    """(bucket name, metadata space system) of every image bucket OmniLRS sends images to: the cameras' buckets, then the
     images.buckets roles and the payload buckets of the controller yaml `yamcs_tmtc` section."""
     buckets = [(name, path) for _, _, name, path in camera_buckets(cameras)]
     buckets += [(bucket["name"], bucket["path"]) for bucket in yamcs_tmtc["images"]["buckets"].values()]
