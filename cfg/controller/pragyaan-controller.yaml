@@ -30,13 +30,16 @@ robots_settings:
       no_data_image_path: "${oc.env:OMNILRS_ROOT,.}/assets/images/no_data_grafana.png"
       clear_buckets_on_startup: true # (default true) delete the previous images in every bucket OmniLRS uses;
       # false keeps them and continues each bucket's numbering after its last image
-      # Buckets (Yamcs storage buckets OmniLRS uploads images to):
+      # Buckets (Yamcs storage buckets OmniLRS sends images to):
       # The buckets of the rover's cameras (which are defined in cfg/robot yaml) are computed, not listed here.
       # For additional buckets, define them below (and payload buckets under payload).
       # OmniLRS does not create buckets: generate_mdb_rover.py (yamcs-mission-control repository) declares all of them
       # in the Yamcs yamcs.yaml, and the startup check aborts if one is missing.
       #   name: Yamcs storage bucket
       #   path: MDB space system receiving the number, name and url_* Yamcs parameters
+      #   streaming: (default false) true: sent on the streaming imagery link (imagery-in, fire and forget, a lost
+      #     packet loses that image), for images sent periodically; false: sent as a CFDP class 2 file (acknowledged,
+      #     lost parts sent again), for images taken once. The streaming buckets take the APIDs after the rgba cameras.
       buckets:
         lander:
           name: images_lander
@@ -44,6 +47,7 @@ robots_settings:
         monitoring:
           name: images_monitoring
           path: /Admin/camera/images_monitoring
+          streaming: true # sent every intervals.robot_stats
     payload:
       apxs:
         resolution: [1440, 1080]

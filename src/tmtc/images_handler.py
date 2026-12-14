@@ -132,7 +132,7 @@ class ImagesHandler:
         png = io.BytesIO()
         image.save(png, format="PNG")
         if self._streaming_imagery is not None and self._streaming_imagery.handles(bucket_name):
-            sent = self._streaming_imagery.transmit(bucket_name, number, png.getvalue(), time.time())
+            sent = self._streaming_imagery.queue_for_transmit(bucket_name, number, png.getvalue(), time.time())
         elif self._file_transmitter is not None:
             sent = self._file_transmitter.queue_for_transmit(
                 bucket_name, f"{bucket_name}_{number:04d}.png", png.getvalue()

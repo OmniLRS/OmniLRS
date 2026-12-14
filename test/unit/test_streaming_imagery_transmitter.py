@@ -71,11 +71,11 @@ def test_small_image_is_one_standalone_packet_and_counts_continue_per_apid():
 def test_transmit_sends_every_packet_and_reports_errors():
     sender = ListSender()
     transmitter = StreamingImageryTransmitter({BUCKET: 120}, sender, 2)
-    assert transmitter.transmit(BUCKET, 0, b"abcde", 0.0) and len(sender.packets) == 3
+    assert transmitter.queue_for_transmit(BUCKET, 0, b"abcde", 0.0) and len(sender.packets) == 3
     assert transmitter.handles(BUCKET) and not transmitter.handles("images_lander")
     logs = []
     failing = StreamingImageryTransmitter({BUCKET: 120}, ListSender(ConnectionRefusedError("refused")), 2, logs.append)
-    assert not failing.transmit(BUCKET, 3, b"abcde", 0.0)
+    assert not failing.queue_for_transmit(BUCKET, 3, b"abcde", 0.0)
     assert logs == [f"[Yamcs] streaming image 3 of {BUCKET}: not sent: refused"]
 
 
@@ -91,32 +91,47 @@ def test_largest_payload_fits_a_ccsds_packet_and_a_udp_datagram():
     sender = UdpTmSender("127.0.0.1", receiver.getsockname()[1])
     try:
         transmitter = StreamingImageryTransmitter({BUCKET: 120}, sender, MAX_PAYLOAD_SIZE)
-        assert transmitter.transmit(BUCKET, 0, bytes(MAX_PAYLOAD_SIZE), 0.0)
+        assert transmitter.queue_for_transmit(BUCKET, 0, bytes(MAX_PAYLOAD_SIZE), 0.0)
         assert _parse(receiver.recv(70000))["length_ok"]
     finally:
         sender.close()
         receiver.close()
 
 
-def test_streaming_imagery_apids_follow_the_rgba_cameras_of_the_robot_yaml():
-    cameras = parse_cameras(
-        [
-            {"name": "depth", "prim_path": "/d", "type": ["depth"], "resolutions": {"high": [4, 3]}},
-            {"name": "left", "prim_path": "/l", "type": ["rgba"], "resolutions": {"low": [4, 3]}},
-            {"name": "right", "prim_path": "/r", "type": ["rgba"], "resolutions": {"low": [4, 3]}},
-        ]
-    )
-    assert camera_naming.streaming_imagery_apids(cameras) == [
+CAMERAS = [
+    {"name": "depth", "prim_path": "/d", "type": ["depth"], "resolutions": {"high": [4, 3]}},
+    {"name": "left", "prim_path": "/l", "type": ["rgba"], "resolutions": {"low": [4, 3]}},
+    {"name": "right", "prim_path": "/r", "type": ["rgba"], "resolutions": {"low": [4, 3]}},
+]
+
+
+def _yamcs_tmtc(buckets):
+    return {"images": {"buckets": buckets}}
+
+
+def test_streaming_imagery_apids_follow_the_rgba_cameras_then_the_streaming_buckets():
+    buckets = {
+        "lander": {"name": "images_lander", "path": "/Lander/camera/images_oncommand"},
+        "monitoring": {"name": "images_monitoring", "path": "/Admin/camera/images_monitoring", "streaming": True},
+    }
+    assert camera_naming.streaming_imagery_apids(parse_cameras(CAMERAS), _yamcs_tmtc(buckets)) == [
         ("left", 120, "images_left_streaming", "/Rover/camera/left/streaming"),
         ("right", 121, "images_right_streaming", "/Rover/camera/right/streaming"),
+        ("monitoring", 122, "images_monitoring", "/Admin/camera/images_monitoring"),
     ]
+
+
+def test_streaming_imagery_apids_are_limited():
+    buckets = {f"b{i}": {"name": f"images_b{i}", "path": f"/B/{i}", "streaming": True} for i in range(9)}
+    with pytest.raises(ValueError, match="at most 10 image streams, got 11"):
+        camera_naming.streaming_imagery_apids(parse_cameras(CAMERAS), _yamcs_tmtc(buckets))
 
 
 def test_paced_transmitter_sends_in_the_background_at_the_bitrate():
     sender = ListSender()
     transmitter = StreamingImageryTransmitter({BUCKET: 120}, sender, 100, bitrate=8 * 100 * 1000)  # 1 ms per packet
     start = time.monotonic()
-    assert transmitter.transmit(BUCKET, 0, bytes(1000), 0.0)
+    assert transmitter.queue_for_transmit(BUCKET, 0, bytes(1000), 0.0)
     transmitter.wait_until_sent()
     assert len(sender.packets) == 10
     assert time.monotonic() - start >= 10 * 120 / (100 * 1000)  # 10 packets of 120 bytes at 100 kB/s
@@ -132,12 +147,12 @@ def test_paced_transmitter_drops_whole_images_when_the_queue_is_full():
 
     sender, logs = BlockedSender(), []
     transmitter = StreamingImageryTransmitter({BUCKET: 120}, sender, 100, logs.append, bitrate=1e9, max_queued_images=1)
-    assert transmitter.transmit(BUCKET, 0, b"a", 0.0)  # taken by the sending thread, blocked
+    assert transmitter.queue_for_transmit(BUCKET, 0, b"a", 0.0)  # taken by the sending thread, blocked
     deadline = time.monotonic() + 2
     while not transmitter._queue.empty() and time.monotonic() < deadline:
         time.sleep(0.001)
-    assert transmitter.transmit(BUCKET, 1, b"b", 0.0)  # waits in the queue
-    assert not transmitter.transmit(BUCKET, 2, b"c", 0.0)  # queue full: dropped whole
+    assert transmitter.queue_for_transmit(BUCKET, 1, b"b", 0.0)  # waits in the queue
+    assert not transmitter.queue_for_transmit(BUCKET, 2, b"c", 0.0)  # queue full: dropped whole
     gate.set()
     transmitter.wait_until_sent()
     assert [_parse(p)["number"] for p in sender.packets] == [0, 1]

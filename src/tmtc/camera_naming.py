@@ -22,11 +22,12 @@ KINDS_BY_TYPE = {"rgba": ("streaming", "oncommand"), "depth": ("depth",)}
 
 IMAGE_META_FIELDS = ("number", "name", "url_storage", "url_full", "url_full_nginx")
 
-# Streaming images reach Yamcs as CCSDS packets on their own link (imagery-in, not the TM link), one APID per rgba
-# camera: STREAMING_IMAGERY_APID_BASE + the index of the camera among the rgba cameras of the robot yaml. The Yamcs
-# side (StreamingImageryService) reassembles them into the camera's streaming bucket.
+# Streaming images reach Yamcs as CCSDS packets on their own link (imagery-in, not the TM link), one APID per stream:
+# STREAMING_IMAGERY_APID_BASE + the index of the stream, counting first the rgba cameras of the robot yaml, then the
+# controller yaml buckets marked `streaming: true` (e.g. the monitoring camera). The Yamcs side
+# (StreamingImageryService) reassembles them into the stream's bucket.
 STREAMING_IMAGERY_APID_BASE = 120
-STREAMING_IMAGERY_MAX_CAMERAS = 10  # APIDs 120-129; 130 is the CFDP link (cfdp_apid of cfg/mode/Yamcs.yaml)
+STREAMING_IMAGERY_MAX_STREAMS = 10  # APIDs 120-129; 130 is the CFDP link (cfdp_apid of cfg/mode/Yamcs.yaml)
 
 # Camera commands (MDB command name -> camera type its camera_name argument accepts).
 CAMERA_COMMAND_TYPE = {
@@ -101,14 +102,25 @@ def image_buckets(cameras: Iterable, yamcs_tmtc: Mapping) -> list[tuple[str, str
     return buckets
 
 
-def streaming_imagery_apids(cameras: Iterable) -> list[tuple[str, int, str, str]]:
-    """(camera, APID, bucket_name, meta_path) of the streaming images of every rgba camera, in robot yaml order."""
-    streaming = [cam.name for cam in cameras if "streaming" in camera_kinds(cam)]
-    if len(streaming) > STREAMING_IMAGERY_MAX_CAMERAS:
-        raise ValueError(f"at most {STREAMING_IMAGERY_MAX_CAMERAS} streaming cameras, got {len(streaming)}")
+def streaming_imagery_apids(cameras: Iterable, yamcs_tmtc: Mapping) -> list[tuple[str, int, str, str]]:
+    """(source, APID, bucket_name, meta_path) of every image stream sent on the imagery-in link: the streaming images
+    of the rgba cameras (source: the camera), in robot yaml order, then the buckets of images.buckets in the
+    controller yaml section yamcs_tmtc marked `streaming: true` (source: the bucket role, e.g. monitoring)."""
+    streams = [
+        (cam.name, bucket_name(cam.name, "streaming"), meta_path(cam.name, "streaming"))
+        for cam in cameras
+        if "streaming" in camera_kinds(cam)
+    ]
+    streams += [
+        (role, bucket["name"], bucket["path"])
+        for role, bucket in yamcs_tmtc["images"]["buckets"].items()
+        if bucket.get("streaming", False)
+    ]
+    if len(streams) > STREAMING_IMAGERY_MAX_STREAMS:
+        raise ValueError(f"at most {STREAMING_IMAGERY_MAX_STREAMS} image streams, got {len(streams)}")
     return [
-        (name, STREAMING_IMAGERY_APID_BASE + index, bucket_name(name, "streaming"), meta_path(name, "streaming"))
-        for index, name in enumerate(streaming)
+        (source, STREAMING_IMAGERY_APID_BASE + index, bucket, path)
+        for index, (source, bucket, path) in enumerate(streams)
     ]
 
 

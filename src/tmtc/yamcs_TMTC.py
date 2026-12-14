@@ -151,9 +151,9 @@ class YamcsTMTC(ABC):
         missing = [key for key, value in settings.items() if value is None]
         if missing:
             raise ValueError(f"the streaming images need {', '.join(missing)} in the mode yaml instance_conf")
-        cameras = camera_naming.streaming_imagery_apids(self._robot.cameras)
+        streams = camera_naming.streaming_imagery_apids(self._robot.cameras, self._yamcs_conf)
         transmitter = StreamingImageryTransmitter(
-            {bucket: apid for _, apid, bucket, _ in cameras},
+            {bucket: apid for _, apid, bucket, _ in streams},
             UdpTmSender(address, port),
             self._imagery_max_payload_size,
             log=lambda message: print(message, flush=True),
@@ -163,7 +163,7 @@ class YamcsTMTC(ABC):
         print(
             f"[Yamcs] streaming images as CCSDS packets to {address}:{port} "
             f"(fragments of {self._imagery_max_payload_size} bytes at {self._imagery_bitrate / 1e6:g} Mbit/s): "
-            + ", ".join(f"{camera} (APID {apid})" for camera, apid, _, _ in cameras),
+            + ", ".join(f"{source} (APID {apid})" for source, apid, _, _ in streams),
             flush=True,
         )
 

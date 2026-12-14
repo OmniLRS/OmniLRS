@@ -61,7 +61,7 @@ class FakeImageryTransmitter:
     def handles(self, bucket_name):
         return bucket_name in self.buckets
 
-    def transmit(self, bucket_name, image_number, data, gentime):
+    def queue_for_transmit(self, bucket_name, image_number, data, gentime):
         assert data[:8] == b"\x89PNG\r\n\x1a\n"
         self.sent.append((bucket_name, image_number))
         return self.ok

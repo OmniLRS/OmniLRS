@@ -117,9 +117,10 @@ class StreamingImageryTransmitter:
                 self._sequence_counts[apid] = (count + 1) % SEQUENCE_COUNT_MODULO
         return packets
 
-    def transmit(self, bucket_name: str, image_number: int, data: bytes, gentime: float) -> bool:
-        """Send one image (paced: queue it). False, and logged, if it is not sent: the image is then not on the
-        ground. With a bitrate, a packet that fails later in the sending thread is only logged."""
+    def queue_for_transmit(self, bucket_name: str, image_number: int, data: bytes, gentime: float) -> bool:
+        """Queue one image for the sending thread (without a bitrate: send it at once). False, and logged, if it is
+        not queued: the image is then not on the ground. With a bitrate, a packet that fails later in the sending
+        thread is only logged."""
         label = f"[Yamcs] streaming image {image_number} of {bucket_name}"
         if self._queue is not None and self._queue.full():
             # checked before building the packets, so that a dropped image does not use up sequence counts
