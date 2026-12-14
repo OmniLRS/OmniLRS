@@ -1,7 +1,7 @@
-"""Unit tests for the Yamcs camera naming rule in src/tmtc/yamcs_naming.py (no Isaac Sim required).
+"""Unit tests for the Yamcs camera naming rule in src/tmtc/camera_naming.py (no Isaac Sim required).
 The robot camera config itself (parse_cameras) is tested in test_robot_camera_confs.py.
 
-python -m pytest -v test/unit/test_yamcs_naming.py
+python -m pytest -v test/unit/test_camera_naming.py
 """
 
 import re
@@ -15,7 +15,7 @@ from src.mission_specific.husky.tmtc.enums import KIND_RESOLUTION as HUSKY_KIND_
 from src.mission_specific.husky.tmtc.enums import STREAMING_FIELDS as HUSKY_STREAMING_FIELDS
 from src.mission_specific.pragyaan.tmtc.enums import KIND_RESOLUTION as PRAGYAAN_KIND_RESOLUTION
 from src.mission_specific.pragyaan.tmtc.enums import STREAMING_FIELDS as PRAGYAAN_STREAMING_FIELDS
-from src.tmtc import yamcs_naming
+from src.tmtc import camera_naming
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CONTROLLER_YAMLS = sorted((REPO_ROOT / "cfg" / "controller").glob("*.yaml"))
@@ -28,13 +28,13 @@ CAMERA_CONF = [
 
 
 def test_every_camera_type_has_kinds():
-    # yamcs_naming does not import robot_camera_confs (the Yamcs generators load it by path)
-    assert set(yamcs_naming.KINDS_BY_TYPE) == set(CAMERA_TYPES)
+    # camera_naming does not import robot_camera_confs (the Yamcs generators load it by path)
+    assert set(camera_naming.KINDS_BY_TYPE) == set(CAMERA_TYPES)
 
 
 def test_kinds_follow_camera_type():
     cameras = parse_cameras(CAMERA_CONF)
-    assert [yamcs_naming.camera_kinds(cam) for cam in cameras] == [
+    assert [camera_naming.camera_kinds(cam) for cam in cameras] == [
         ("depth",),
         ("streaming", "oncommand"),
         ("streaming", "oncommand", "depth"),
@@ -47,22 +47,22 @@ KIND_RESOLUTION = {"streaming": "low", "oncommand": "high", "depth": "high"}
 def test_check_kind_resolutions():
     ok = {"name": "ok", "prim_path": "/p", "type": ["rgba", "depth"], "resolutions": {"low": [4, 3], "high": [8, 6]}}
     depth = {"name": "d", "prim_path": "/p", "type": ["depth"], "resolutions": {"high": [8, 6]}}
-    yamcs_naming.check_kind_resolutions(parse_cameras([ok, depth]), KIND_RESOLUTION)
+    camera_naming.check_kind_resolutions(parse_cameras([ok, depth]), KIND_RESOLUTION)
     # NavCam_left (rgba) has no high resolution for its oncommand images
     with pytest.raises(ValueError, match="'NavCam_left': oncommand images use resolution 'high'"):
-        yamcs_naming.check_kind_resolutions(parse_cameras(CAMERA_CONF), KIND_RESOLUTION)
+        camera_naming.check_kind_resolutions(parse_cameras(CAMERA_CONF), KIND_RESOLUTION)
 
 
 def test_paths_and_bucket_names():
-    assert yamcs_naming.camera_system("NavCam_left") == "/Rover/camera/NavCam_left"
-    assert yamcs_naming.meta_path("NavCam_left", "oncommand") == "/Rover/camera/NavCam_left/oncommand"
-    assert yamcs_naming.streaming_param("NavCam_left", "state") == "/Rover/camera/NavCam_left/streaming/state"
-    assert yamcs_naming.bucket_name("NavCam_left", "streaming") == "images_NavCam_left_streaming"
+    assert camera_naming.camera_system("NavCam_left") == "/Rover/camera/NavCam_left"
+    assert camera_naming.meta_path("NavCam_left", "oncommand") == "/Rover/camera/NavCam_left/oncommand"
+    assert camera_naming.streaming_param("NavCam_left", "state") == "/Rover/camera/NavCam_left/streaming/state"
+    assert camera_naming.bucket_name("NavCam_left", "streaming") == "images_NavCam_left_streaming"
 
 
 def test_camera_buckets():
     cameras = parse_cameras(CAMERA_CONF[:2])
-    assert yamcs_naming.camera_buckets(cameras) == [
+    assert camera_naming.camera_buckets(cameras) == [
         ("cam_depth", "depth", "images_cam_depth_depth", "/Rover/camera/cam_depth/depth"),
         ("NavCam_left", "streaming", "images_NavCam_left_streaming", "/Rover/camera/NavCam_left/streaming"),
         ("NavCam_left", "oncommand", "images_NavCam_left_oncommand", "/Rover/camera/NavCam_left/oncommand"),
@@ -71,9 +71,9 @@ def test_camera_buckets():
 
 def test_cameras_for_command_by_type_in_yaml_order():
     cameras = parse_cameras(CAMERA_CONF)
-    assert yamcs_naming.cameras_for_command(cameras, "camera_capture_depth") == ["cam_depth", "both"]
+    assert camera_naming.cameras_for_command(cameras, "camera_capture_depth") == ["cam_depth", "both"]
     for command in ("camera_capture_high", "camera_streaming", "set_camera_streaming_params"):
-        assert yamcs_naming.cameras_for_command(cameras, command) == ["NavCam_left", "both"]
+        assert camera_naming.cameras_for_command(cameras, command) == ["NavCam_left", "both"]
 
 
 @pytest.mark.parametrize(
@@ -94,7 +94,7 @@ def test_image_buckets_cover_cameras_roles_and_payloads():
         "images": {"buckets": {"lander": {"name": "images_lander", "path": "/Lander/camera/images_oncommand"}}},
         "payload": {"apxs": {"resolution": [4, 3], "bucket": {"name": "images_apxs", "path": "/Rover/payload/apxs"}}},
     }
-    assert yamcs_naming.image_buckets(cameras, yamcs_tmtc) == [
+    assert camera_naming.image_buckets(cameras, yamcs_tmtc) == [
         ("images_NavCam_left_streaming", "/Rover/camera/NavCam_left/streaming"),
         ("images_NavCam_left_oncommand", "/Rover/camera/NavCam_left/oncommand"),
         ("images_lander", "/Lander/camera/images_oncommand"),
@@ -114,7 +114,7 @@ def _robots_settings(path: Path) -> dict:
 def test_robot_yaml_cameras_have_the_resolutions_of_their_kinds(robot, kind_resolution):
     # The Yamcs camera handler of each robot snaps every image kind at the resolution of its enums.py
     parameters = _robots_settings(REPO_ROOT / "cfg" / "robot" / f"{robot}.yaml")["parameters"]
-    yamcs_naming.check_kind_resolutions(parse_cameras(parameters.get("camera")), kind_resolution)
+    camera_naming.check_kind_resolutions(parse_cameras(parameters.get("camera")), kind_resolution)
 
 
 @pytest.mark.parametrize("controller_yaml", CONTROLLER_YAMLS, ids=lambda path: path.stem)
@@ -125,5 +125,5 @@ def test_controller_yaml_has_the_yamcs_startup_keys(controller_yaml):
     yamcs_tmtc = _robots_settings(controller_yaml)["yamcs_tmtc"]
     assert yamcs_tmtc["mdb_space_systems"]
     assert isinstance(yamcs_tmtc["images"].get("clear_buckets_on_startup", True), bool)  # optional, default true
-    buckets = yamcs_naming.image_buckets(cameras, yamcs_tmtc)  # images.buckets is keyed by role
+    buckets = camera_naming.image_buckets(cameras, yamcs_tmtc)  # images.buckets is keyed by role
     assert len({name for name, _ in buckets}) == len(buckets), f"duplicate image bucket names: {buckets}"

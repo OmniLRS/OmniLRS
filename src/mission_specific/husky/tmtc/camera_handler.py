@@ -8,7 +8,7 @@ import numpy as np
 from PIL import Image
 
 from src.mission_specific.husky.tmtc.enums import KIND_RESOLUTION
-from src.tmtc import yamcs_naming
+from src.tmtc import camera_naming
 from src.tmtc.yamcs_TMTC import ImagesHandler
 
 
@@ -30,7 +30,7 @@ class HuskyCameraHandler:
     def __init__(self, images_handler: ImagesHandler, robot) -> None:
         self._images_handler = images_handler
         self._robot = robot
-        yamcs_naming.check_kind_resolutions(robot.cameras, KIND_RESOLUTION)
+        camera_naming.check_kind_resolutions(robot.cameras, KIND_RESOLUTION)
 
     # ------------------------------------------------------------------
     # Internal snap helpers

@@ -11,7 +11,7 @@ import time
 import pytest
 
 from src.configurations.robot_camera_confs import parse_cameras
-from src.tmtc import yamcs_naming
+from src.tmtc import camera_naming
 from src.tmtc.ccsds_tm_encoder import UdpTmSender
 from src.tmtc.streaming_imagery_transmitter import IMAGERY_HEADER, MAX_PAYLOAD_SIZE, StreamingImageryTransmitter
 
@@ -106,7 +106,7 @@ def test_streaming_imagery_apids_follow_the_rgba_cameras_of_the_robot_yaml():
             {"name": "right", "prim_path": "/r", "type": ["rgba"], "resolutions": {"low": [4, 3]}},
         ]
     )
-    assert yamcs_naming.streaming_imagery_apids(cameras) == [
+    assert camera_naming.streaming_imagery_apids(cameras) == [
         ("left", 120, "images_left_streaming", "/Rover/camera/left/streaming"),
         ("right", 121, "images_right_streaming", "/Rover/camera/right/streaming"),
     ]

@@ -12,7 +12,7 @@ from src.configurations.robot_camera_confs import cameras_of_type
 from src.environments.monitoring_cameras_manager import MonitoringCamerasManager
 from src.mission_specific.pragyaan.tmtc.enums import KIND_RESOLUTION
 from src.subsystems.robot_physics_models.camera_compression_model import CameraCompressionModel
-from src.tmtc import yamcs_naming
+from src.tmtc import camera_naming
 from src.tmtc.yamcs_TMTC import ImagesHandler
 
 
@@ -53,7 +53,7 @@ class PragyaanCameraHandler:
     ) -> None:
         self._images_handler = images_handler
         self._robot = robot
-        yamcs_naming.check_kind_resolutions(robot.cameras, KIND_RESOLUTION)
+        camera_naming.check_kind_resolutions(robot.cameras, KIND_RESOLUTION)
         self._lander_cam = None
         self._monitoring_cam = None
         compression_conf = dict(compression_conf)

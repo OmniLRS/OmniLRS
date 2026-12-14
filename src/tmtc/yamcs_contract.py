@@ -1,6 +1,6 @@
 """Startup check of OmniLRS against the Yamcs server MDB (see docs/yamcs-omnilrs-sync.md, section 3).
 
-Compares what OmniLRS sends and handles (robot yaml cameras via yamcs_naming, controller yaml paths, and the
+Compares what OmniLRS sends and handles (robot yaml cameras via camera_naming, controller yaml paths, and the
 argument names of the controller's command handlers) with the MDB and the storage buckets of the server:
   - missing on the server -> failure (startup aborts, scripts/check_yamcs_contract.py exits 1),
   - on the server but not produced by the robot yaml (cameras, kinds, camera_name labels, image buckets) -> warning.
@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from typing import Iterable, Mapping
 
 from src.configurations.robot_camera_confs import RobotCameraConf
-from src.tmtc import yamcs_naming
+from src.tmtc import camera_naming
 from src.tmtc.mdb_parsing_service import ServerMdb
 
 
@@ -65,18 +65,18 @@ def check_contract(
             report.missing.append(item)
 
     # Every bucket OmniLRS uploads to, with its image metadata (number, name, url_*)
-    used_buckets = yamcs_naming.image_buckets(cameras, yamcs_conf)
+    used_buckets = camera_naming.image_buckets(cameras, yamcs_conf)
     for bucket_name, path in used_buckets:
         expect(bucket_name in buckets, f"bucket {bucket_name}")
         expect(path in mdb.space_systems, f"space system {path}")
-        for meta_field in yamcs_naming.IMAGE_META_FIELDS:
+        for meta_field in camera_naming.IMAGE_META_FIELDS:
             expect(f"{path}/{meta_field}" in mdb.parameters, f"parameter {path}/{meta_field}")
 
     # Streaming telemetry of every rgba camera
     for camera in cameras:
         if camera.has_type("rgba"):
             for streaming_field in streaming_fields:
-                param = yamcs_naming.streaming_param(camera.name, streaming_field)
+                param = camera_naming.streaming_param(camera.name, streaming_field)
                 expect(param in mdb.parameters, f"parameter {param}")
 
     # Hand-written controller yaml paths
@@ -101,33 +101,33 @@ def check_contract(
             expect(arg_name in mdb_args, f"argument {arg_name} of command {commands_conf[key]}")
 
     # camera_name labels of the camera commands the controller handles
-    for command_name in yamcs_naming.CAMERA_COMMAND_TYPE:
-        path = f"{yamcs_naming.CAMERA_ROOT}/{command_name}"
+    for command_name in camera_naming.CAMERA_COMMAND_TYPE:
+        path = f"{camera_naming.CAMERA_ROOT}/{command_name}"
         if path not in commands_conf.values() or path not in mdb.commands:
             continue
-        arg = next((a for a in mdb.commands[path]["args"] if a["name"] == yamcs_naming.CAMERA_NAME_ARG), None)
+        arg = next((a for a in mdb.commands[path]["args"] if a["name"] == camera_naming.CAMERA_NAME_ARG), None)
         if arg is None:
-            expect(False, f"argument {yamcs_naming.CAMERA_NAME_ARG} of command {path}")
+            expect(False, f"argument {camera_naming.CAMERA_NAME_ARG} of command {path}")
             continue
         if arg["spec"]["kind"] != "enum":
-            expect(False, f"enumerated argument {yamcs_naming.CAMERA_NAME_ARG} of command {path}")
+            expect(False, f"enumerated argument {camera_naming.CAMERA_NAME_ARG} of command {path}")
             continue
         labels = set(arg["spec"]["mapping"].values())
-        expected = yamcs_naming.cameras_for_command(cameras, command_name)
+        expected = camera_naming.cameras_for_command(cameras, command_name)
         for camera_name in expected:
-            expect(camera_name in labels, f"{yamcs_naming.CAMERA_NAME_ARG} value {camera_name} of command {path}")
+            expect(camera_name in labels, f"{camera_naming.CAMERA_NAME_ARG} value {camera_name} of command {path}")
         for label in sorted(labels - set(expected)):
-            report.extra.append(f"{yamcs_naming.CAMERA_NAME_ARG} value {label} of command {path}")
+            report.extra.append(f"{camera_naming.CAMERA_NAME_ARG} value {label} of command {path}")
 
     # Image buckets this robot config does not use (e.g. a renamed camera, or a kind its type no longer produces)
     used_names = {bucket_name for bucket_name, _ in used_buckets}
     for bucket_name in sorted(buckets):
-        if bucket_name.startswith(yamcs_naming.BUCKET_PREFIX) and bucket_name not in used_names:
+        if bucket_name.startswith(camera_naming.BUCKET_PREFIX) and bucket_name not in used_names:
             report.extra.append(f"bucket {bucket_name} (not used by this robot config)")
 
     # Camera space systems (and their kinds) the robot yaml does not produce
-    kinds = {camera.name: set(yamcs_naming.camera_kinds(camera)) for camera in cameras}
-    prefix = yamcs_naming.CAMERA_ROOT + "/"
+    kinds = {camera.name: set(camera_naming.camera_kinds(camera)) for camera in cameras}
+    prefix = camera_naming.CAMERA_ROOT + "/"
     for system in sorted(mdb.space_systems):
         if not system.startswith(prefix):
             continue
@@ -144,7 +144,7 @@ def check_contract(
 def _check_tm_packets(mdb: ServerMdb, cameras, streaming_fields: Iterable[str], yamcs_conf: Mapping, expect) -> None:
     """TM over CCSDS packets: what OmniLRS collects against the TM packets of the MDB (ServerMdb.tm_packets)."""
     collected = list(yamcs_conf["parameters"].values()) + [
-        yamcs_naming.streaming_param(camera.name, streaming_field)
+        camera_naming.streaming_param(camera.name, streaming_field)
         for camera in cameras
         if camera.has_type("rgba")
         for streaming_field in streaming_fields

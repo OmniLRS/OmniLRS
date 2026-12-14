@@ -15,7 +15,7 @@ class PragyaanCameraResolution(StrEnum):
 
 
 # Resolution of each image kind: every pragyaan.yaml camera must have the resolutions of its kinds (checked by
-# PragyaanCameraHandler at startup and by test/unit/test_yamcs_naming.py). The Yamcs image mocks load it by file path.
+# PragyaanCameraHandler at startup and by test/unit/test_camera_naming.py). The Yamcs image mocks load it by file path.
 KIND_RESOLUTION = {
     "streaming": PragyaanCameraResolution.LOW,
     "oncommand": PragyaanCameraResolution.HIGH,
@@ -23,5 +23,5 @@ KIND_RESOLUTION = {
 }
 
 # Streaming telemetry PragyaanTMCollector collects per rgba camera, under /Rover/camera/<camera>/streaming/<field>
-# (yamcs_naming.streaming_param). The Yamcs MDB generator loads this file by path to define them.
+# (camera_naming.streaming_param). The Yamcs MDB generator loads this file by path to define them.
 STREAMING_FIELDS = ("state", "bandwidth", "packets_sent", "packets_lost", "decode_errors")

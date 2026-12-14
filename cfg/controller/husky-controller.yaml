@@ -8,7 +8,7 @@ robots_settings:
     # listed in mdb_space_systems from the server and checks every path and image bucket below against it
     # (missing -> abort, extra -> warn).
     # Camera buckets and camera telemetry are not listed here: they are computed from the robot yaml cameras
-    # (name + type) by src/tmtc/yamcs_naming.py, the same module the Yamcs server MDB and bucket generator uses.
+    # (name + type) by src/tmtc/camera_naming.py, the same module the Yamcs server MDB and bucket generator uses.
     mdb_space_systems: ["/Rover"] # fetched from the Yamcs server at startup
     intervals:
       robot_stats: 1

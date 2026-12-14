@@ -9,7 +9,7 @@ import pytest
 import yaml
 
 from src.configurations.robot_camera_confs import parse_cameras
-from src.tmtc import yamcs_naming
+from src.tmtc import camera_naming
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 # LargeScale cold start on CI (fresh container: crater/DEM generation, uncached mesh backbone,
@@ -262,10 +262,10 @@ def telemetry(sim, subscription):
 
 @pytest.fixture(scope="session")
 def camera_image_meta_paths():
-    """Image metadata space system of every (camera, kind) of the robot yaml, named by src/tmtc/yamcs_naming.py."""
+    """Image metadata space system of every (camera, kind) of the robot yaml, named by src/tmtc/camera_naming.py."""
     with open(REPO_ROOT / "cfg" / "robot" / f"{ROBOT}.yaml") as f:
         cameras = yaml.safe_load(f)["robots_settings"]["parameters"]["camera"]
-    return [path for *_, path in yamcs_naming.camera_buckets(parse_cameras(cameras))]
+    return [path for *_, path in camera_naming.camera_buckets(parse_cameras(cameras))]
 
 
 """

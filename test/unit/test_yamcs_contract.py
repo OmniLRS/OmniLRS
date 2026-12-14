@@ -7,7 +7,7 @@ python -m pytest -v test/unit/test_yamcs_contract.py
 import pytest
 
 from src.configurations.robot_camera_confs import parse_cameras
-from src.tmtc import yamcs_naming
+from src.tmtc import camera_naming
 from src.tmtc.mdb_parsing_service import ServerMdb
 from src.tmtc.yamcs_contract import check_contract
 
@@ -69,7 +69,7 @@ def mdb():
     mdb = ServerMdb()
     mdb.space_systems = {"/Rover", "/Rover/camera", "/Rover/camera/cam_depth", "/Rover/camera/NavCam_left"}
     mdb.space_systems |= set(meta_paths)
-    mdb.parameters = {f"{path}/{field}" for path in meta_paths for field in yamcs_naming.IMAGE_META_FIELDS}
+    mdb.parameters = {f"{path}/{field}" for path in meta_paths for field in camera_naming.IMAGE_META_FIELDS}
     mdb.parameters |= {f"/Rover/camera/NavCam_left/streaming/{field}" for field in STREAMING_FIELDS}
     mdb.parameters.add("/Rover/go_nogo")
     for command in (

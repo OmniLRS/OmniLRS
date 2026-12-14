@@ -9,7 +9,7 @@ import pytest
 import yaml
 
 from src.configurations.robot_camera_confs import cameras_of_type, parse_cameras
-from src.tmtc import yamcs_naming
+from src.tmtc import camera_naming
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 STARTUP_TIMEOUT = int(os.environ.get("OMNILRS_TEST_TIMEOUT", "600"))
@@ -403,7 +403,7 @@ def test_telemetry_motor_encoder_has_4_wheels(telemetry):
 
 def test_telemetry_image_metadata_for_every_camera_and_kind(telemetry, cameras):
     # OmniLRS uploads a "no data" image to every bucket at startup, which sets <meta path>/number etc.
-    paths = [path for *_, path in yamcs_naming.camera_buckets(cameras)]
+    paths = [path for *_, path in camera_naming.camera_buckets(cameras)]
     assert paths, f"No camera image buckets computed for robot {ROBOT!r}"
     missing = [path for path in paths if telemetry.get(f"{path}/number") is None]
     assert not missing, f"No image metadata from this sim run for {missing}"
@@ -411,7 +411,7 @@ def test_telemetry_image_metadata_for_every_camera_and_kind(telemetry, cameras):
 
 def test_telemetry_camera_streaming_off_at_startup(telemetry, cameras):
     states = {
-        name: telemetry.get(yamcs_naming.streaming_param(name, field="state"))
+        name: telemetry.get(camera_naming.streaming_param(name, field="state"))
         for name in cameras_of_type(cameras, "rgba")
     }
     assert states and all(state == "OFF" for state in states.values()), f"Streaming states at startup: {states}"
@@ -424,7 +424,7 @@ Camera command tests: each image the sim uploads sets the image metadata of its 
 
 def test_camera_capture_high_every_rgba_camera(rover, telemetry, cameras):
     for name in cameras_of_type(cameras, "rgba"):
-        number = f"{yamcs_naming.meta_path(name, 'oncommand')}/number"
+        number = f"{camera_naming.meta_path(name, 'oncommand')}/number"
         before = telemetry.get(number)
         rover.command(CAMERA_CAPTURE_HIGH, camera_name=name)
         after = rover.next_value(number)
@@ -435,7 +435,7 @@ def test_camera_capture_depth_every_depth_camera(rover, telemetry, cameras):
     depth_cameras = cameras_of_type(cameras, "depth")
     assert depth_cameras, f"No depth camera in the {ROBOT} robot yaml"
     for name in depth_cameras:
-        number = f"{yamcs_naming.meta_path(name, 'depth')}/number"
+        number = f"{camera_naming.meta_path(name, 'depth')}/number"
         before = telemetry.get(number)
         rover.command(CAMERA_CAPTURE_DEPTH, camera_name=name)
         after = rover.next_value(number)
@@ -444,19 +444,19 @@ def test_camera_capture_depth_every_depth_camera(rover, telemetry, cameras):
 
 def test_camera_streaming_start_then_stop_every_rgba_camera(rover, telemetry, cameras):
     names = cameras_of_type(cameras, "rgba")
-    before = {name: telemetry.get(f"{yamcs_naming.meta_path(name, 'streaming')}/number") for name in names}
+    before = {name: telemetry.get(f"{camera_naming.meta_path(name, 'streaming')}/number") for name in names}
     for name in names:
         rover.command(CAMERA_STREAMING, camera_name=name, action="START")
     try:
         for name in names:
-            rover.wait_for(yamcs_naming.streaming_param(name, field="state"), "ON")
-            after = rover.next_value(f"{yamcs_naming.meta_path(name, 'streaming')}/number")
+            rover.wait_for(camera_naming.streaming_param(name, field="state"), "ON")
+            after = rover.next_value(f"{camera_naming.meta_path(name, 'streaming')}/number")
             assert after > before[name], f"{name}: streaming image number {after} after START, {before[name]} before"
     finally:
         for name in names:
             rover.command(CAMERA_STREAMING, camera_name=name, action="STOP")
     for name in names:
-        rover.wait_for(yamcs_naming.streaming_param(name, field="state"), "OFF")
+        rover.wait_for(camera_naming.streaming_param(name, field="state"), "OFF")
 
 
 """

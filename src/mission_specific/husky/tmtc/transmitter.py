@@ -7,7 +7,7 @@ import math
 from src.configurations.robot_camera_confs import cameras_of_type
 from src.robots.robot import Robot
 from src.subsystems.device import CommonDevice, PowerState
-from src.tmtc import yamcs_naming
+from src.tmtc import camera_naming
 from src.tmtc.intervals_handler import camera_streaming_interval
 
 
@@ -139,11 +139,11 @@ class HuskyTransmitter:
             modulo = angles[i] % (2 * math.pi)
             angles[i] = int(modulo * (1024.0 / (2 * math.pi)))
 
-    # Per-camera streaming telemetry, under yamcs_naming.streaming_param(camera, field) with the fields of
+    # Per-camera streaming telemetry, under camera_naming.streaming_param(camera, field) with the fields of
     # enums.STREAMING_FIELDS (state): keep them in step.
 
     def transmit_camera_streaming_state(self):
         for camera_name in cameras_of_type(self._robot.cameras, "rgba"):
             is_streaming = self._intervals_handler.does_exist(camera_streaming_interval(camera_name))
             state = PowerState.ON if is_streaming else PowerState.OFF
-            self._transmit(yamcs_naming.streaming_param(camera_name, field="state"), state)
+            self._transmit(camera_naming.streaming_param(camera_name, field="state"), state)

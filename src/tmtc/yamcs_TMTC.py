@@ -9,7 +9,7 @@ from typing import Any, Callable, Mapping
 
 from yamcs.client import YamcsClient
 
-from src.tmtc import yamcs_naming
+from src.tmtc import camera_naming
 from src.tmtc.ccsds_tm_encoder import CcsdsTmPacketizer, CcsdsTmTransmitter, UdpTmSender
 from src.tmtc.commands_handler import CommandsHandler, check_camera_argument
 from src.tmtc.drive_handler import DriveHandler
@@ -146,7 +146,7 @@ class YamcsTMTC(ABC):
             raise ValueError(
                 "the streaming images need imagery_send_address and imagery_send_port in the mode yaml instance_conf"
             )
-        cameras = yamcs_naming.streaming_imagery_apids(self._robot.cameras)
+        cameras = camera_naming.streaming_imagery_apids(self._robot.cameras)
         transmitter = StreamingImageryTransmitter(
             {bucket: apid for _, apid, bucket, _ in cameras},
             UdpTmSender(address, port),

@@ -27,7 +27,7 @@ numpy, pandas and OpenCV (SDG writers), and SciPy (SDG dataset tests).
 
 ```bash
 pixi run -e test-unit test-unit
-pixi run -e test-unit pytest -v test/unit/test_yamcs_naming.py   # a single file
+pixi run -e test-unit pytest -v test/unit/test_camera_naming.py   # a single file
 ```
 
 ## Physics models

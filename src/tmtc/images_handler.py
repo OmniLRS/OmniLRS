@@ -8,13 +8,13 @@ import time
 
 from PIL import Image
 
-from src.tmtc import yamcs_naming
+from src.tmtc import camera_naming
 
 
 class ImagesHandler:
     """Uploads images to Yamcs storage buckets and publishes their metadata parameters.
 
-    Buckets: one per robot camera and kind (named by yamcs_naming), one per role of images.buckets in the controller
+    Buckets: one per robot camera and kind (named by camera_naming), one per role of images.buckets in the controller
     yaml (e.g. lander, monitoring), plus roles added later with add_bucket (e.g. a payload).
     The buckets are defined on the Yamcs side (etc/yamcs.yaml, generated together with the MDB) with limits sized to
     keep every image of a mission; the startup check (src/tmtc/yamcs_contract.py) verifies they exist.
@@ -48,7 +48,7 @@ class ImagesHandler:
         self._counter = {}
         self._roles = {}  # role -> bucket name
         self._cameras = cameras
-        for _, _, bucket_name, path in yamcs_naming.camera_buckets(cameras):
+        for _, _, bucket_name, path in camera_naming.camera_buckets(cameras):
             self._add_bucket(bucket_name, path)
         for role, bucket_conf in images_conf["buckets"].items():
             self.add_bucket(role=role, bucket_conf=bucket_conf)
@@ -100,7 +100,7 @@ class ImagesHandler:
         """Upload the no-data image to every robot camera bucket, at the camera resolution of the bucket's kind
         (kind_resolution: image kind -> robot yaml resolutions key, e.g. streaming -> low)."""
         for cam in self._cameras:
-            for kind in yamcs_naming.camera_kinds(cam):
+            for kind in camera_naming.camera_kinds(cam):
                 image = self._no_data_image(cam.resolutions[kind_resolution[kind]])
                 self.save_camera_image(image, camera_name=cam.name, kind=kind)
 
@@ -115,8 +115,8 @@ class ImagesHandler:
         self._streaming_imagery = transmitter
 
     def save_camera_image(self, image: Image.Image, camera_name: str, kind: str):
-        """Image of a robot camera; kind is one of yamcs_naming.camera_kinds(camera)."""
-        self._save(image, yamcs_naming.bucket_name(camera_name, kind))
+        """Image of a robot camera; kind is one of camera_naming.camera_kinds(camera)."""
+        self._save(image, camera_naming.bucket_name(camera_name, kind))
 
     def save_image(self, image: Image.Image, role: str):
         """Image for a bucket role (images.buckets in the controller yaml, or added with add_bucket)."""

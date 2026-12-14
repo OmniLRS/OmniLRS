@@ -10,14 +10,14 @@ import pytest
 Image = pytest.importorskip("PIL.Image")
 
 from src.configurations.robot_camera_confs import parse_cameras  # noqa: E402
-from src.tmtc import yamcs_naming  # noqa: E402
+from src.tmtc import camera_naming  # noqa: E402
 from src.tmtc.images_handler import ImagesHandler  # noqa: E402
 
 CAMERAS = parse_cameras(
     [{"name": "NavCam_left", "prim_path": "/l", "type": ["rgba"], "resolutions": {"low": [4, 3], "high": [8, 6]}}]
 )
-STREAMING = yamcs_naming.bucket_name("NavCam_left", "streaming")
-ONCOMMAND = yamcs_naming.bucket_name("NavCam_left", "oncommand")
+STREAMING = camera_naming.bucket_name("NavCam_left", "streaming")
+ONCOMMAND = camera_naming.bucket_name("NavCam_left", "oncommand")
 
 
 class FakeStorage:
@@ -77,7 +77,7 @@ def test_uploads_and_publishes_metadata():
     handler, processor = _handler(storage)
 
     handler.save_camera_image(_image(), camera_name="NavCam_left", kind="streaming")
-    path = yamcs_naming.meta_path("NavCam_left", "streaming")
+    path = camera_naming.meta_path("NavCam_left", "streaming")
     assert processor.values[path + "/number"] == 0
     assert processor.values[path + "/name"] == f"{STREAMING}_0000.png"
     assert processor.values[path + "/url_storage"] == f"/storage/buckets/{STREAMING}/objects/{STREAMING}_0000.png"
@@ -116,7 +116,7 @@ def test_prepare_buckets_without_clear_keeps_images_and_continues_numbering():
     handler.save_image(_image(), role="lander")
     # after the highest OmniLRS image (other names ignored); empty buckets start at 0000
     assert storage.buckets[STREAMING] == existing + [f"{STREAMING}_0012.png"]
-    assert processor.values[yamcs_naming.meta_path("NavCam_left", "streaming") + "/number"] == 12
+    assert processor.values[camera_naming.meta_path("NavCam_left", "streaming") + "/number"] == 12
     assert storage.buckets[ONCOMMAND] == [f"{ONCOMMAND}_0000.png"]
     assert storage.buckets["images_lander"] == ["images_lander_0004.png", "images_lander_0005.png"]
     assert handler.image_count("lander") == 6
@@ -181,7 +181,7 @@ def test_streaming_images_go_to_the_imagery_transmitter_and_the_others_to_their_
     assert transmitter.sent == [(STREAMING, 0), (STREAMING, 1)]
     assert storage.buckets[STREAMING] == []
     assert storage.buckets[ONCOMMAND] == [f"{ONCOMMAND}_0000.png"]
-    assert all(not name.startswith(yamcs_naming.meta_path("NavCam_left", "streaming")) for name in processor.values)
+    assert all(not name.startswith(camera_naming.meta_path("NavCam_left", "streaming")) for name in processor.values)
 
 
 def test_streaming_image_not_sent_keeps_its_number():

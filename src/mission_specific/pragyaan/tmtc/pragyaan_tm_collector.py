@@ -9,7 +9,7 @@ from src.mission_specific.pragyaan.tmtc.enums import STREAMING_FIELDS
 from src.robots.robot import Robot
 from src.subsystems.device import CommonDevice, PowerState
 from src.subsystems.robot_enums import SolarPanelState
-from src.tmtc import yamcs_naming
+from src.tmtc import camera_naming
 from src.tmtc.intervals_handler import IntervalName, camera_streaming_interval
 from src.tmtc.tm_collector import TMCollector
 
@@ -42,7 +42,7 @@ class PragyaanTMCollector(TMCollector):
         self.define_parameters(self._parameters_conf.values())
         # per-camera streaming telemetry is not listed in parameters_conf, but computed from the robot's rgba cameras
         self.define_parameters(
-            yamcs_naming.streaming_param(camera_name, field)
+            camera_naming.streaming_param(camera_name, field)
             for camera_name in cameras_of_type(self._robot.cameras, "rgba")
             for field in STREAMING_FIELDS
         )
@@ -240,29 +240,29 @@ class PragyaanTMCollector(TMCollector):
         self.update(self._parameters_conf["imu_gyroscope"], imu_gyroscope)
         self.update(self._parameters_conf["imu_orientation"], orientation)
 
-    # Per-camera streaming telemetry, under yamcs_naming.streaming_param(camera, field) with the fields of
+    # Per-camera streaming telemetry, under camera_naming.streaming_param(camera, field) with the fields of
     # enums.STREAMING_FIELDS (state, bandwidth, packets_sent, packets_lost, decode_errors): keep them in step.
 
     def _collect_camera_streaming_state(self):
         for camera_name in cameras_of_type(self._robot.cameras, "rgba"):
             is_camera_streaming = self._intervals_handler.does_exist(camera_streaming_interval(camera_name))
             state = PowerState.ON if is_camera_streaming else PowerState.OFF
-            self.update(yamcs_naming.streaming_param(camera_name, field="state"), state)
+            self.update(camera_naming.streaming_param(camera_name, field="state"), state)
 
     def _collect_camera_compression_info(self):
         for camera_name in cameras_of_type(self._robot.cameras, "rgba"):
             compression_status = self._camera_handler.get_compression_model_outputs(camera_name)
             # 0 until the first frame is encoded
             self.update(
-                yamcs_naming.streaming_param(camera_name, field="bandwidth"), int(compression_status["bandwidth"])
+                camera_naming.streaming_param(camera_name, field="bandwidth"), int(compression_status["bandwidth"])
             )
             # Packet counters roll over like hardware counters; the model keeps the full counts.
             packets_sent = compression_status["packets_sent"] % self.PACKET_COUNTER_MODULO
             packets_lost = compression_status["packets_lost"] % self.PACKET_COUNTER_MODULO
-            self.update(yamcs_naming.streaming_param(camera_name, field="packets_sent"), packets_sent)
-            self.update(yamcs_naming.streaming_param(camera_name, field="packets_lost"), packets_lost)
+            self.update(camera_naming.streaming_param(camera_name, field="packets_sent"), packets_sent)
+            self.update(camera_naming.streaming_param(camera_name, field="packets_lost"), packets_lost)
             self.update(
-                yamcs_naming.streaming_param(camera_name, field="decode_errors"), compression_status["decode_errors"]
+                camera_naming.streaming_param(camera_name, field="decode_errors"), compression_status["decode_errors"]
             )
 
     def _collect_go_nogo(self):
