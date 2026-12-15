@@ -13,7 +13,7 @@ from typing import Iterable, Mapping
 
 from src.configurations.robot_camera_confs import RobotCameraConf
 from src.tmtc import camera_naming
-from src.tmtc.mdb_parsing_service import ServerMdb
+from src.tmtc.mdb_parsing_service import DATALINK_SYSTEM, ServerMdb
 
 
 @dataclass
@@ -84,6 +84,7 @@ def check_contract(
         expect(param in mdb.parameters, f"parameter {param}")
 
     _check_tm_packets(mdb, cameras, streaming_fields, yamcs_conf, expect)
+    _check_datalink_apids(mdb, cameras, yamcs_conf, expect, report)
     commands_conf = yamcs_conf["commands"]
     for command in commands_conf.values():
         expect(command in mdb.commands, f"command {command}")
@@ -159,3 +160,17 @@ def _check_tm_packets(mdb: ServerMdb, cameras, streaming_fields: Iterable[str], 
     for packet in mdb.tm_packets.values():
         for param in packet["entries"]:
             expect(param in collected_set, f"OmniLRS TM parameter {param} of TM packet {packet['name']} (never sent)")
+
+
+def _check_datalink_apids(mdb: ServerMdb, cameras, yamcs_conf: Mapping, expect, report: ContractReport) -> None:
+    """APIDs of the other links, defined on the Yamcs side (containers under /Rover/datalink of the MDB): one per image
+    stream OmniLRS sends, and the CFDP one."""
+    streamed = {bucket for _, bucket in camera_naming.streaming_buckets(cameras, yamcs_conf)}
+    for bucket in sorted(streamed):
+        expect(
+            bucket in mdb.imagery_apids,
+            f"APID of image stream {bucket} (container /Rover/{DATALINK_SYSTEM}/imagery/{bucket})",
+        )
+    expect(mdb.cfdp_apid is not None, f"APID of the CFDP packets (container /Rover/{DATALINK_SYSTEM}/cfdp)")
+    for bucket in sorted(set(mdb.imagery_apids) - streamed):
+        report.extra.append(f"image stream {bucket} (APID {mdb.imagery_apids[bucket]})")

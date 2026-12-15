@@ -4,6 +4,11 @@ import struct
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 
+# Space system of the rover MDB (/Rover/datalink) declaring the APIDs of the packets of the other links: one container
+# per image stream under imagery/ (named after its bucket), and the CFDP container cfdp. They carry only the APID
+# condition (yamcs-mission-control-pragyaan mdb/generate_mdb_rover.py, "TM data link").
+DATALINK_SYSTEM = "datalink"
+
 
 @dataclass
 class ServerMdb:
@@ -18,8 +23,32 @@ class ServerMdb:
     tm_packets: dict[str, dict] = field(default_factory=dict) # qualified name of every TM packet container -> {"name", "apid", "header_bits", "entries"}: the
                                                                 # containers restricted to a CCSDS APID, with the qualified names of their parameters in order (the entries of
                                                                 # the container itself; header_bits is the size of the entries of its base containers, i.e. the packet header)
+    imagery_apids: dict[str, int] = field(default_factory=dict) # streaming image bucket name -> APID of its packets on the imagery link (containers
+                                                                # <system>/datalink/imagery/<bucket>, restricted to that APID)
+    cfdp_apid: int | None = None # APID of the CFDP PDU packets, both directions (container <system>/datalink/cfdp)
+
+    def apids(self) -> dict[int, str]:
+        """APID -> what uses it, for every packet of the MDB: TM packets, image streams, CFDP. Raises ValueError if two
+        packets have the same APID."""
+        users = [(packet["apid"], name) for name, packet in self.tm_packets.items()]
+        users += [(apid, f"image stream {bucket}") for bucket, apid in self.imagery_apids.items()]
+        if self.cfdp_apid is not None:
+            users.append((self.cfdp_apid, "CFDP"))
+        apids = {}
+        for apid, user in users:
+            if apids.setdefault(apid, user) != user:
+                raise ValueError(f"{apids[apid]!r} and {user!r} have the same APID {apid}")
+        return apids
 
     def merge(self, other: "ServerMdb") -> None:
+        if None not in (self.cfdp_apid, other.cfdp_apid) and self.cfdp_apid != other.cfdp_apid:
+            raise ValueError(f"Two CFDP APIDs in the MDB: {self.cfdp_apid} and {other.cfdp_apid}")
+        merged = ServerMdb(
+            tm_packets={**self.tm_packets, **other.tm_packets},
+            imagery_apids={**self.imagery_apids, **other.imagery_apids},
+            cfdp_apid=self.cfdp_apid if self.cfdp_apid is not None else other.cfdp_apid,
+        )
+        merged.apids()  # raises if two packets have the same APID
         for wire_name, spec in other.registry.items():
             existing = self.registry.get(wire_name)
             if existing is not None and existing["full_name"] != spec["full_name"]:
@@ -30,15 +59,13 @@ class ServerMdb:
                     "UDP payload alone cannot disambiguate these commands."
                 )
             self.registry[wire_name] = spec
-        apids = {packet["apid"]: name for name, packet in self.tm_packets.items()}
-        for name, packet in other.tm_packets.items():
-            if apids.get(packet["apid"], name) != name:
-                raise ValueError(f"TM packets {apids[packet['apid']]!r} and {name!r} have the same APID {packet['apid']}")
         self.space_systems |= other.space_systems
         self.parameters |= other.parameters
         self.commands.update(other.commands)
         self.tm_types.update(other.tm_types)
         self.tm_packets.update(other.tm_packets)
+        self.imagery_apids.update(other.imagery_apids)
+        self.cfdp_apid = merged.cfdp_apid
 
 
 class MdbParsingService:
@@ -99,6 +126,7 @@ class MdbParsingService:
             if spec is not None:
                 mdb.tm_types[name] = spec
         cls._add_tm_packets(mdb, containers)
+        mdb.apids()  # raises if two packets have the same APID
         return mdb
 
     @classmethod
@@ -181,9 +209,17 @@ class MdbParsingService:
                 apid = int(value.text.strip())
             return base_name, apid
 
-        for name in containers:
+        for name, (_, path) in containers.items():
             base_name, apid = base_of(name)
             if apid is None:
+                continue
+            # Packets of the other links: only their APID (the processor never decodes them, OmniLRS builds them)
+            if path.endswith(f"/{DATALINK_SYSTEM}/imagery"):
+                mdb.imagery_apids[name.rsplit("/", 1)[-1]] = apid
+                continue
+            if path.endswith(f"/{DATALINK_SYSTEM}"):
+                if name.rsplit("/", 1)[-1] == "cfdp":
+                    mdb.cfdp_apid = apid
                 continue
             header = []
             seen = {name}

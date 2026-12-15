@@ -27,10 +27,11 @@ RUN git clone --depth 1 https://github.com/OmniLRS/yamcs-mission-control-husky.g
 
 COPY . .
 
-# Regenerate the Yamcs MDBs from this OmniLRS commit (robot yaml cameras + src/tmtc/camera_naming.py)
+# Regenerate the Yamcs MDBs. Pragyaan: from its own mdb/mission.yaml (OmniLRS checks itself against it at startup).
+# Husky: from this OmniLRS commit (robot yaml cameras + src/tmtc/camera_naming.py)
 RUN cd /workspace/yamcs-mission-control-pragyaan \
     && for system in rover lander admin; do \
-        OMNILRS_ROOT=/workspace/omnilrs .venv/workshop/bin/python mdb/generate_mdb_${system}.py || exit 1; \
+        .venv/workshop/bin/python mdb/generate_mdb_${system}.py || exit 1; \
     done \
     && cd /workspace/yamcs-mission-control-husky \
     && OMNILRS_ROOT=/workspace/omnilrs .venv/workshop/bin/python mdb/generate_mdb_rover.py

@@ -1,6 +1,6 @@
 # Yamcs ↔ OmniLRS sync
 
-The Yamcs server MDB is the single source of truth for telemetry and commands (TM/TC). OmniLRS defines the robot, including its cameras. The Yamcs side generates its MDB from that definition, using a naming module that lives in OmniLRS. At startup OmniLRS fetches the MDB from the server, checks itself against it, then continues.
+The Yamcs server MDB is the single source of truth for telemetry and commands (TM/TC) and for every APID. OmniLRS defines the robot, including its cameras. The Pragyaan ground segment (yamcs-mission-control-pragyaan) defines its side on its own, in `mdb/mission.yaml`: cameras, image buckets, APIDs, TM rate and image URLs, with nothing read from OmniLRS. The Husky ground segment still generates its MDB from the OmniLRS robot definition, using the naming module that lives in OmniLRS. Either way, at startup OmniLRS fetches the MDB from the server, checks itself against it, then continues, so a mismatch between the two sides stops OmniLRS with a list of what is missing.
 
 ## 1. Preparation (before launch)
 
@@ -13,7 +13,7 @@ The Yamcs server MDB is the single source of truth for telemetry and commands (T
 | Pragyaan | NavCam_left, NavCam_right | cam_depth |
 | Husky | cam_color, cam_left, cam_right | cam_left |
 
-### OmniLRS owns the naming rule
+### The OmniLRS naming rule
 
 The robot camera list itself is plain robot config, the same in every mode: `src/configurations/robot_camera_confs.py` (standard library only) parses and validates it into `RobotCameraConf(name, prim_path, type, resolutions)` objects when the robot config is loaded (`RobotParameters.camera`), and provides `cameras_of_type(cameras, type)`. Only Yamcs mode imports Yamcs code: `test/unit/test_import_layering.py` fails if the robot, the configurations, the environments or the ROS2/Zenoh/SDG modes import `src/tmtc` or `src/mission_specific/<robot>/tmtc`.
 
@@ -63,11 +63,13 @@ The streaming telemetry fields are what each robot's transmitter sends, so they 
 | `mission_specific/husky/tmtc/` | `state` |
 | `mission_specific/pragyaan/tmtc/` | `state`, `bandwidth`, `packets_sent`, `packets_lost`, `decode_errors` |
 
-The controller passes them to the startup check (`YamcsTMTC.CAMERA_STREAMING_FIELDS`). The Yamcs-side generator loads the same `enums.py`, `robot_camera_confs.py` and `camera_naming.py` by file path.
+The controller passes them to the startup check (`YamcsTMTC.CAMERA_STREAMING_FIELDS`). The Husky generator loads the same `enums.py`, `robot_camera_confs.py` and `camera_naming.py` by file path; the Pragyaan ground segment lists its cameras and fields in `mdb/mission.yaml` and has its own copy of the rule in `mdb/mdb_utils.py`.
 
-### The Yamcs side generates its MDB from OmniLRS
+### The Yamcs side generates its MDB
 
-In `generate_mdb_*.py`:
+**Pragyaan** (yamcs-mission-control-pragyaan): `mdb/mission.yaml` (data only; loaded and checked by `load_mission()` in `mdb/mdb_utils.py`, which also holds the naming rule) is the single definition of what this ground segment expects from the rover: the cameras (name and type, which gives their image kinds), the other image buckets (lander, monitoring, APXS), every APID (TM packets 100-105, streaming telemetry 110-111, image streams 120-122 with the monitoring camera as a stream, CFDP 130, checked to be distinct), the expected TM rate and the image URL bases. `generate_mdb_rover.py` builds the MDB, the image buckets of `etc/yamcs.yaml`, and the image services and the `cfdp-out` APID of `etc/yamcs.workshop.yaml` from it. The image stream and CFDP APIDs are also in the MDB, as containers under `/Rover/datalink` that carry only the APID condition. A camera or bucket change is made on both sides: `mdb/mission.yaml`, and the robot and controller yaml here.
+
+**Husky** (yamcs-mission-control-husky), in `generate_mdb_rover.py`:
 
 - It reads `$OMNILRS_ROOT/cfg/robot/<robot>.yaml`, `cfg/controller/<controller>.yaml` and the streaming telemetry fields of `src/mission_specific/<robot>/tmtc/enums.py` directly. There's no copy of them in the Yamcs repo. Which files is set by `ROBOT` and `CONTROLLER` in the Yamcs repo's `mdb/_omnilrs.py` (`--robot` / `--controller` to read others); the robot name itself is only in the robot yaml.
 - It loads `robot_camera_confs.py` (to parse the cameras) and `camera_naming.py` by file path from `$OMNILRS_ROOT`.
@@ -85,7 +87,8 @@ Yamcs loads the MDB when an instance starts, so Yamcs has to be restarted after 
    - `registry`: the command decoding table used by `CommandsHandler` (wire name → command),
    - `parameters` and `space_systems`: every qualified parameter and space system name,
    - `commands`: each command's arguments, including the allowed values (enum labels) of `camera_name`,
-   - `tm_packets` and `tm_types`: the TM packet containers (APID, parameters in order) and the data encoding of every parameter that has one ([TM over CCSDS packets](#tm-over-ccsds-packets)).
+   - `tm_packets` and `tm_types`: the TM packet containers (APID, parameters in order) and the data encoding of every parameter that has one ([TM over CCSDS packets](#tm-over-ccsds-packets)),
+   - `imagery_apids` and `cfdp_apid`: the APIDs of the image streams and of the CFDP packets, from the containers under `/Rover/datalink` (not TM packets). `ServerMdb.apids()` rejects two packets with the same APID.
 3. **Compute what's expected** from the robot yaml (`Robot.cameras`, parsed with the robot config by `robot_camera_confs.parse_cameras`), the controller yaml, `camera_naming` and the controller's `command_handlers()`.
 Steps 4–6 run in order in `YamcsTMTC.start()`, which the simulation manager calls once the controller is built:
 
@@ -107,11 +110,11 @@ The TM collector values are not sent over the HTTP API: a rover MDB generated wi
 
 ### Streaming images over their own CCSDS link
 
-`ImagesHandler._save` hands the PNG of every streaming bucket (the streaming bucket of each rgba camera, the frame after `CameraCompressionModel`, with its simulated loss, and the controller yaml `images.buckets` marked `streaming: true`: the monitoring camera, sent every `intervals.robot_stats`) to `StreamingImageryTransmitter` (`src/tmtc/streaming_imagery_transmitter.py`, set up by `YamcsTMTC._setup_streaming_imagery`). It cuts the PNG into CCSDS packets (segmentation sequence flags, then image number, fragment index and fragment count) of at most `imagery_max_payload_size` bytes and sends them, paced at `imagery_bitrate` by a background thread, to `imagery_send_address:imagery_send_port` of `cfg/mode/Yamcs.yaml`: the Yamcs `imagery-in` link, separate from the TM link. One APID per image stream, `camera_naming.streaming_imagery_apids` (120 + its index, counting the rgba cameras first, then the streaming buckets). On the Yamcs side, `StreamingImageryService` (Java) reassembles the images into the stream's bucket under the same name and sets the same metadata parameters as an HTTP upload, so the dashboards are unchanged. An image with a lost fragment is dropped there and reported as an event.
+`ImagesHandler._save` hands the PNG of every streaming bucket (the streaming bucket of each rgba camera, the frame after `CameraCompressionModel`, with its simulated loss, and the controller yaml `images.buckets` marked `streaming: true`: the monitoring camera, sent every `intervals.robot_stats`) to `StreamingImageryTransmitter` (`src/tmtc/streaming_imagery_transmitter.py`, set up by `YamcsTMTC._setup_streaming_imagery`). It cuts the PNG into CCSDS packets (segmentation sequence flags, then image number, fragment index and fragment count) of at most `imagery_max_payload_size` bytes and sends them, paced at `imagery_bitrate` by a background thread, to `imagery_send_address:imagery_send_port` of `cfg/mode/Yamcs.yaml`: the Yamcs `imagery-in` link, separate from the TM link. One APID per image stream, read from the server MDB (`ServerMdb.imagery_apids`, container `/Rover/datalink/imagery/<bucket>`); `camera_naming.streaming_buckets` only says which buckets OmniLRS streams. On the Yamcs side, `StreamingImageryService` (Java) reassembles the images into the stream's bucket under the same name and sets the same metadata parameters as an HTTP upload, so the dashboards are unchanged. An image with a lost fragment is dropped there and reported as an event.
 
 ### Other images over CFDP
 
-Every other image (on-command, depth, lander, payload) is a file sent with CFDP (CCSDS File Delivery Protocol, CCSDS 727.0-B), class 2: `ImagesHandler._save` hands its PNG to `CfdpFileTransmitter` (`src/tmtc/cfdp_file_transmitter.py`, set up by `YamcsTMTC._setup_file_transfer`), a cfdp-py source entity that sends one transaction per image, from a background thread paced at `cfdp_bitrate`. The destination file name is `<bucket>:<bucket>_<number:04d>.png`. Yamcs acknowledges the EOF, requests lost file data with NAKs and ends the transaction with a Finished PDU; a transaction that fails (no answer, cancelled) is logged. The PDUs travel in CCSDS Space Packets on APID `cfdp_apid` (130): TM packets with the 12-byte TM header to `cfdp_send_address:cfdp_send_port` (the Yamcs `cfdp-in` link), and TC packets back from the Yamcs `cfdp-out` link on `cfdp_receive_address:cfdp_receive_port`. The CFDP entity IDs (`cfdp_local_entity_id`, `cfdp_remote_entity_id`) must match the CfdpService of the Yamcs `etc/yamcs.workshop.yaml`. The transaction sequence numbers start from the clock at every start, because Yamcs ignores a transaction it has already completed.
+Every other image (on-command, depth, lander, payload) is a file sent with CFDP (CCSDS File Delivery Protocol, CCSDS 727.0-B), class 2: `ImagesHandler._save` hands its PNG to `CfdpFileTransmitter` (`src/tmtc/cfdp_file_transmitter.py`, set up by `YamcsTMTC._setup_file_transfer`), a cfdp-py source entity that sends one transaction per image, from a background thread paced at `cfdp_bitrate`. The destination file name is `<bucket>:<bucket>_<number:04d>.png`. Yamcs acknowledges the EOF, requests lost file data with NAKs and ends the transaction with a Finished PDU; a transaction that fails (no answer, cancelled) is logged. The PDUs travel in CCSDS Space Packets on the CFDP APID of the server MDB (`ServerMdb.cfdp_apid`, container `/Rover/datalink/cfdp`; 130): TM packets with the 12-byte TM header to `cfdp_send_address:cfdp_send_port` (the Yamcs `cfdp-in` link), and TC packets back from the Yamcs `cfdp-out` link on `cfdp_receive_address:cfdp_receive_port`. The CFDP entity IDs (`cfdp_local_entity_id`, `cfdp_remote_entity_id`) must match the CfdpService of the Yamcs `etc/yamcs.workshop.yaml`. The transaction sequence numbers start from the clock at every start, because Yamcs ignores a transaction it has already completed.
 
 On the Yamcs side, the `CfdpService` stores the file in the bucket named before the `:` (`allowRemoteProvidedBucket`), and `CfdpImageryService` (Java) sets the metadata parameters of that bucket when the transfer completes. With the streaming images, no image goes through the Yamcs HTTP API any more: OmniLRS uses it only to fetch the MDB, for the startup check and to clear the buckets at startup.
 
@@ -132,6 +135,7 @@ OmniLRS builds an expected set and compares it with the MDB and the storage buck
 | `images.buckets.*.path`, `payload.apxs.bucket.path` (+ their `number`, `name`, `url_*`) | hand-written | MDB space systems and parameters | fail / – |
 | Every image bucket (`camera_naming.image_buckets`: camera buckets, `images.buckets.*.name`, `payload.apxs.bucket.name`) | robot yaml + controller yaml | storage buckets | fail / – |
 | Other `images_*` buckets on the server (e.g. a renamed camera, or a kind its type no longer produces) | not used by this config | storage buckets | – / warn (kept, never deleted) |
+| APID of every image stream OmniLRS sends (`camera_naming.streaming_buckets`), and the CFDP APID | robot yaml + controller yaml `streaming: true` | `/Rover/datalink` containers | fail / warn for a stream OmniLRS does not send |
 
 The checker (`src/tmtc/yamcs_contract.py`) uses only the standard library, the parsed MDB and the server's bucket names, so it has no Isaac Sim imports. Each controller's `command_handlers()` (commands-yaml key → handler and its argument names) is the single place for command handlers: `YamcsTMTC.setup_command_callbacks` registers them, and `check_yamcs_server()` verifies their commands and arguments. The standalone `scripts/check_yamcs_contract.py` cannot import the controllers (they need Isaac Sim), so it checks everything except the handler argument names.
 
@@ -160,7 +164,7 @@ python scripts/check_yamcs_contract.py --robot pragyaan --controller pragyaan-co
 
 The unit tests (`test/unit/test_robot_camera_confs.py`, `test/unit/test_camera_naming.py`) also check, without a server, that every `cfg/robot` camera list parses, that the husky and pragyaan cameras have the resolution of each of their image kinds (`KIND_RESOLUTION` in `src/mission_specific/<robot>/tmtc/enums.py`, also checked by the camera handler at startup), that their `STREAMING_FIELDS` are valid MDB names, and that every `cfg/controller` yaml has `mdb_space_systems`, a boolean `images.clear_buckets_on_startup` if set, and unique image bucket names.
 
-CI generates the MDB from the OmniLRS commit under test before starting Yamcs: `artefacts.Dockerfile` runs `mdb/generate_mdb_{rover,lander,admin}.py` of yamcs-mission-control-pragyaan and `mdb/generate_mdb_rover.py` of yamcs-mission-control-husky with `OMNILRS_ROOT=/workspace/omnilrs`. The sim then runs the same check at startup, and `test/ci_artefacts/test_yamcs_sanity*.py` (Pragyaan) and `test/ci_artefacts/test_yamcs_husky_sanity.py` (Husky) check that the startup "no data" image metadata arrived for every (camera, kind) of the robot yaml. The Husky test also captures an image with every camera command and checks that its image metadata arrives.
+CI generates the MDBs before starting Yamcs: `artefacts.Dockerfile` runs `mdb/generate_mdb_{rover,lander,admin}.py` of yamcs-mission-control-pragyaan (from its own `mdb/mission.yaml`) and `mdb/generate_mdb_rover.py` of yamcs-mission-control-husky with `OMNILRS_ROOT=/workspace/omnilrs` (from the OmniLRS commit under test). The sim then runs the same check at startup, and `test/ci_artefacts/test_yamcs_sanity*.py` (Pragyaan) and `test/ci_artefacts/test_yamcs_husky_sanity.py` (Husky) check that the startup "no data" image metadata arrived for every (camera, kind) of the robot yaml. The Husky test also captures an image with every camera command and checks that its image metadata arrives.
 
 ## 6. Deleted
 
@@ -189,7 +193,7 @@ CI generates the MDB from the OmniLRS commit under test before starting Yamcs: `
 
 - Lander and monitoring buckets are named by role, so the code uses `save_image(img, "lander")` and no bucket name is written in Python.
 - APXS stays under `payload.apxs.bucket`, to avoid moving unrelated config.
-- `CAMERA_ROOT = "/Rover/camera"` is a constant in the module, not yaml. Both robots use it, and the generator needs it too.
+- `CAMERA_ROOT = "/Rover/camera"` is a constant in the module, not yaml. Both robots use it; the Pragyaan ground segment has the same constant in `mdb/mdb_utils.py`, the Husky generator takes it from this module.
 - Every image of a run is kept (bucket limits sized for a mission). By default each OmniLRS start is a new run: `clear_buckets_on_startup` (default true) empties the buckets and numbering restarts at 0000. With `false`, the images of earlier runs are kept and numbering continues after the last one.
 
 - **CI generator source:** use yamcs-mission-control main for CI to generate the MDB, so it always runs against the OmniLRS commit under test.

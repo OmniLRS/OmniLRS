@@ -109,22 +109,16 @@ def _yamcs_tmtc(buckets):
     return {"images": {"buckets": buckets}}
 
 
-def test_streaming_imagery_apids_follow_the_rgba_cameras_then_the_streaming_buckets():
+def test_streaming_buckets_are_the_rgba_cameras_then_the_streaming_buckets():
     buckets = {
         "lander": {"name": "images_lander", "path": "/Lander/camera/images_oncommand"},
         "monitoring": {"name": "images_monitoring", "path": "/Admin/camera/images_monitoring", "streaming": True},
     }
-    assert camera_naming.streaming_imagery_apids(parse_cameras(CAMERAS), _yamcs_tmtc(buckets)) == [
-        ("left", 120, "images_left_streaming", "/Rover/camera/left/streaming"),
-        ("right", 121, "images_right_streaming", "/Rover/camera/right/streaming"),
-        ("monitoring", 122, "images_monitoring", "/Admin/camera/images_monitoring"),
+    assert camera_naming.streaming_buckets(parse_cameras(CAMERAS), _yamcs_tmtc(buckets)) == [
+        ("left", "images_left_streaming"),
+        ("right", "images_right_streaming"),
+        ("monitoring", "images_monitoring"),
     ]
-
-
-def test_streaming_imagery_apids_are_limited():
-    buckets = {f"b{i}": {"name": f"images_b{i}", "path": f"/B/{i}", "streaming": True} for i in range(9)}
-    with pytest.raises(ValueError, match="at most 10 image streams, got 11"):
-        camera_naming.streaming_imagery_apids(parse_cameras(CAMERAS), _yamcs_tmtc(buckets))
 
 
 def test_paced_transmitter_sends_in_the_background_at_the_bitrate():

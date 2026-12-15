@@ -89,6 +89,9 @@ def mdb():
         },
     }
     mdb.tm_types = {param: UINT8 for param in ["/Rover/go_nogo"] + STREAMING_PARAMS}
+    # APIDs of the other links: the one image stream (NavCam_left; YAMCS_CONF marks no bucket streaming) and CFDP
+    mdb.imagery_apids = {"images_NavCam_left_streaming": 120}
+    mdb.cfdp_apid = 130
     return mdb
 
 
@@ -240,3 +243,43 @@ def test_tm_parameter_without_encoding_fails(mdb):
 def test_tm_packet_parameter_omnilrs_does_not_collect_fails(mdb):
     mdb.tm_packets["/Rover/tm_hk"]["entries"].append("/Rover/battery_charge")
     assert _check(mdb).missing == ["OmniLRS TM parameter /Rover/battery_charge of TM packet tm_hk (never sent)"]
+
+
+# APIDs of the imagery and CFDP links, defined on the Yamcs side (/Rover/datalink of the MDB)
+def test_missing_image_stream_apid_fails(mdb):
+    mdb.imagery_apids = {}
+    assert _check(mdb).missing == [
+        "APID of image stream images_NavCam_left_streaming (container /Rover/datalink/imagery/images_NavCam_left_streaming)"
+    ]
+
+
+def test_streaming_bucket_of_the_controller_yaml_needs_an_apid(mdb):
+    yamcs_conf = {
+        **YAMCS_CONF,
+        "images": {
+            "buckets": {
+                **YAMCS_CONF["images"]["buckets"],
+                "monitoring": {
+                    "name": "images_monitoring",
+                    "path": "/Admin/camera/images_monitoring",
+                    "streaming": True,
+                },
+            }
+        },
+    }
+    report = _check(mdb, yamcs_conf=yamcs_conf, buckets=BUCKETS | {"images_monitoring"})
+    assert (
+        "APID of image stream images_monitoring (container /Rover/datalink/imagery/images_monitoring)" in report.missing
+    )
+
+
+def test_missing_cfdp_apid_fails(mdb):
+    mdb.cfdp_apid = None
+    assert _check(mdb).missing == ["APID of the CFDP packets (container /Rover/datalink/cfdp)"]
+
+
+def test_image_stream_omnilrs_does_not_send_warns(mdb):
+    mdb.imagery_apids["images_monitoring"] = 122
+    report = _check(mdb)
+    assert report.ok
+    assert report.extra == ["image stream images_monitoring (APID 122)"]

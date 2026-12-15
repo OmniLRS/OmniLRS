@@ -9,24 +9,23 @@ instance_conf:
   tm_send_address: "127.0.0.1"
   tm_send_port: 10026
   # Streaming images: CCSDS packets over UDP to their own Yamcs link (imagery-in), reassembled into the buckets by
-  # Yamcs; one UDP datagram per fragment of at most imagery_max_payload_size bytes of the PNG
+  # Yamcs; one UDP datagram per fragment of at most imagery_max_payload_size bytes of the PNG. The APID of each image
+  # stream is read from the server MDB (/Rover/datalink/imagery)
   imagery_send_address: "127.0.0.1"
   imagery_send_port: 10027
   imagery_max_payload_size: 4096
   # Rate at which the packets are sent (bits/s), as a link of that rate would: sent at once, an image overflows the
   # receive buffer of the Yamcs link. 8 Mbit/s carries a 320x240 PNG (up to ~230 kB) in about 0.2 s
   imagery_bitrate: 8_000_000 #TODO @Louis, what value should we choose here as per PIONEER, or what was used for Pragyaan?
-  # Every other image (on-command, depth, lander, monitoring, payload): one file each over CFDP class 2 (acknowledged,
-  # lost data is sent again), PDUs in CCSDS packets over UDP to the Yamcs cfdp-in link and back from its cfdp-out
-  # link. The entity IDs and APID must match the CfdpService and links of the Yamcs etc/yamcs.workshop.yaml
+  # Every other image (on-command, depth, lander, payload): one file each over CFDP class 2 (acknowledged, lost data
+  # is sent again), PDUs in CCSDS packets over UDP to the Yamcs cfdp-in link and back from its cfdp-out link. Their
+  # APID is read from the server MDB (/Rover/datalink/cfdp). The entity IDs must match the CfdpService of the Yamcs
+  # etc/yamcs.workshop.yaml
   cfdp_send_address: "127.0.0.1"
   cfdp_send_port: 10028
   cfdp_receive_address: "127.0.0.1"
   cfdp_receive_port: 10029
-  cfdp_apid: 130
   cfdp_local_entity_id: 2 # the rover
   cfdp_remote_entity_id: 1 # Yamcs
   cfdp_max_pdu_size: 4096
   cfdp_bitrate: 8_000_000 #TODO @Louis, what value should we choose here as per PIONEER, or what was used for Pragyaan?
-  # Base of the image URLs Yamcs sets (url_full_nginx), read by the Yamcs MDB generator
-  url_full_nginx: "https://workshop.jaops.com/yamcs" #workshop husky

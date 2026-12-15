@@ -399,6 +399,60 @@ TM_XTCE = """<?xml version="1.0" encoding="UTF-8"?>
       </SpaceSystem>
     </SpaceSystem>
   </SpaceSystem>
+<SpaceSystem name="datalink">
+    <TelemetryMetaData>
+      <ContainerSet>
+        <SequenceContainer name="cfdp">
+          <EntryList/>
+          <BaseContainer containerRef="../tm_packet">
+            <RestrictionCriteria>
+              <BooleanExpression>
+                <Condition>
+                  <ParameterInstanceRef parameterRef="../ccsds_packet_id.apid"/>
+                  <ComparisonOperator>==</ComparisonOperator>
+                  <Value>130</Value>
+                </Condition>
+              </BooleanExpression>
+            </RestrictionCriteria>
+          </BaseContainer>
+        </SequenceContainer>
+      </ContainerSet>
+    </TelemetryMetaData>
+    <SpaceSystem name="imagery">
+      <TelemetryMetaData>
+        <ContainerSet>
+          <SequenceContainer name="images_NavCam_left_streaming">
+            <EntryList/>
+            <BaseContainer containerRef="/Rover/tm_packet">
+              <RestrictionCriteria>
+              <BooleanExpression>
+                <Condition>
+                  <ParameterInstanceRef parameterRef="/Rover/ccsds_packet_id.apid"/>
+                  <ComparisonOperator>==</ComparisonOperator>
+                  <Value>120</Value>
+                </Condition>
+              </BooleanExpression>
+            </RestrictionCriteria>
+            </BaseContainer>
+          </SequenceContainer>
+          <SequenceContainer name="images_monitoring">
+            <EntryList/>
+            <BaseContainer containerRef="../../tm_packet">
+              <RestrictionCriteria>
+              <BooleanExpression>
+                <Condition>
+                  <ParameterInstanceRef parameterRef="../../ccsds_packet_id.apid"/>
+                  <ComparisonOperator>==</ComparisonOperator>
+                  <Value>122</Value>
+                </Condition>
+              </BooleanExpression>
+            </RestrictionCriteria>
+            </BaseContainer>
+          </SequenceContainer>
+        </ContainerSet>
+      </TelemetryMetaData>
+    </SpaceSystem>
+  </SpaceSystem>
 </SpaceSystem>
 """
 
@@ -423,6 +477,36 @@ def test_tm_packets_are_the_containers_restricted_to_an_apid(tm_rover):
             "entries": ["/Rover/camera/NavCam_left/streaming/state"],
         },
     }
+
+
+def test_datalink_containers_give_the_imagery_and_cfdp_apids(tm_rover):
+    # not TM packets: OmniLRS sends no packet of their own and checks no parameter of theirs
+    assert tm_rover.imagery_apids == {"images_NavCam_left_streaming": 120, "images_monitoring": 122}
+    assert tm_rover.cfdp_apid == 130
+    assert tm_rover.apids() == {
+        100: "/Rover/tm_hk",
+        110: "/Rover/tm_streaming_NavCam_left",
+        120: "image stream images_NavCam_left_streaming",
+        122: "image stream images_monitoring",
+        130: "CFDP",
+    }
+
+
+def test_datalink_apid_used_by_a_tm_packet_is_an_error():
+    xtce = TM_XTCE.replace("<Value>122</Value>", "<Value>100</Value>")
+    with pytest.raises(ValueError, match="same APID 100"):
+        MdbParsingService.parse_xtce(xtce, "/Rover")
+
+
+def test_merge_rejects_an_image_stream_on_the_apid_of_a_tm_packet(tm_rover):
+    with pytest.raises(ValueError, match="same APID 110"):
+        tm_rover.merge(ServerMdb(imagery_apids={"images_other": 110}))
+    assert "images_other" not in tm_rover.imagery_apids  # nothing merged
+
+
+def test_merge_rejects_two_cfdp_apids(tm_rover):
+    with pytest.raises(ValueError, match="Two CFDP APIDs"):
+        tm_rover.merge(ServerMdb(cfdp_apid=131))
 
 
 def test_tm_types_of_scalar_aggregate_and_array_parameters(tm_rover):

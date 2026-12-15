@@ -1,7 +1,7 @@
 """Streaming images as CCSDS Space Packets (CCSDS 133.0-B), on their own Yamcs link (imagery-in), not the TM link.
 
 The image file (PNG) is cut into fragments of at most max_payload_size bytes, each sent as one TM packet (one UDP
-datagram) on the APID of its camera (camera_naming.streaming_imagery_apids). Big-endian:
+datagram) on the APID of its stream, read from the server MDB (ServerMdb.imagery_apids). Big-endian:
 
     primary header    6 bytes   version 0, type TM, secondary header flag 1, APID (11 bits);
                                 sequence flags: 0b01 first, 0b00 continuation, 0b10 last fragment of an image,
@@ -66,7 +66,7 @@ def fragment_flags(index: int, count: int) -> int:
 class StreamingImageryTransmitter:
     """Sends the streaming images of the rgba cameras, cut into CCSDS packets, with a sequence count per APID.
 
-    apids: streaming bucket name -> APID (from camera_naming.streaming_imagery_apids); sender: has send(bytes)
+    apids: streaming bucket name -> APID (ServerMdb.imagery_apids of the server MDB); sender: has send(bytes)
     (ccsds_tm_encoder.UdpTmSender to the imagery-in link); bitrate: bits/s at which the packets are sent, by a
     background thread (None: sent at once, by the caller of transmit, e.g. in tests).
     """
