@@ -47,7 +47,7 @@ robots_settings:
         monitoring:
           name: images_monitoring
           path: /Admin/camera/images_monitoring
-          streaming: true # sent every intervals.robot_stats
+          streaming: true # if false or missing, it goes over CFDP as before
     payload:
       apxs:
         resolution: [1440, 1080]

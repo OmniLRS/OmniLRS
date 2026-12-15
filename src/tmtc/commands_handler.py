@@ -47,9 +47,8 @@ class CommandsHandler:
     SOCKET_TIMEOUT_SEC = 2.0
     HEARTBEAT_EVERY_SEC = 10.0  # how often to log "waiting..." when idle
 
-    def __init__(self, yamcs_processor, yamcs_instance_conf, registry: dict[bytes, dict]):
+    def __init__(self, yamcs_instance_conf, registry: dict[bytes, dict]):
         """registry: wire command name -> command, from the server MDB (ServerMdb.registry)."""
-        self._yamcs_processor = yamcs_processor
         self._commands_catalogue = {}
         self._registry = registry
         self._config_tc_socket(yamcs_instance_conf)

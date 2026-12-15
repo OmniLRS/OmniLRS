@@ -85,9 +85,6 @@ class YamcsTMTC(ABC):
         robot,
     ) -> None:
         yamcs_client = YamcsClient(yamcs_instance_conf["address"])
-        self._yamcs_processor = yamcs_client.get_processor(
-            instance=yamcs_instance_conf["instance"], processor=yamcs_instance_conf["processor"]
-        )
         self._robot_name = robot_name
         self._robot_RG = robot_RG
         self._yamcs_conf = yamcs_conf
@@ -101,7 +98,7 @@ class YamcsTMTC(ABC):
         self._obc_handler: ObcHandler = ObcHandler(self._robot, self._intervals_handler)
         self._drive_handler: DriveHandler = DriveHandler(self._robot, self._intervals_handler, self._obc_handler)
         self._commands_handler: CommandsHandler = CommandsHandler(
-            self._yamcs_processor, yamcs_instance_conf, self._mdb.registry
+            yamcs_instance_conf, self._mdb.registry
         )
         self._images_handler: ImagesHandler = ImagesHandler(self._storage, yamcs_conf["images"], robot.cameras)
         self._tm_collector: TMCollector = TMCollector()  # TM parameters are defined by the inheriting controllers
@@ -228,14 +225,9 @@ class YamcsTMTC(ABC):
 
     @abstractmethod
     def start_transmitting_TM(self):
-        """Start transmitting TM from the robot to Yamcs."""
+        # should be implemented by Controller subclasses
+        # should initiate the process of transmitting TM from the robot to Yamcs
         pass
 
     def transmit_TM(self, snapshot: Mapping[str, Any]) -> None:
-        """Send a snapshot of the TM collector (TMCollector.take_snapshot) to Yamcs: every TM packet of the MDB whose
-        parameters all have a value, changed or not, generation time now (wall-clock UTC), see CcsdsTmTransmitter."""
         self._tm_transmitter.transmit(snapshot, gentime=time.time())
-
-    # TODO: remove once Husky sends its TM through the TM collector (HuskyTransmitter is its only user)
-    def transmit_to_yamcs(self, param_name, param_value):
-        self._yamcs_processor.set_parameter_value(param_name, param_value)

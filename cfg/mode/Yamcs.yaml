@@ -15,7 +15,7 @@ instance_conf:
   imagery_max_payload_size: 4096
   # Rate at which the packets are sent (bits/s), as a link of that rate would: sent at once, an image overflows the
   # receive buffer of the Yamcs link. 8 Mbit/s carries a 320x240 PNG (up to ~230 kB) in about 0.2 s
-  imagery_bitrate: 8_000_000
+  imagery_bitrate: 8_000_000 #TODO @Louis, what value should we choose here as per PIONEER, or what was used for Pragyaan?
   # Every other image (on-command, depth, lander, monitoring, payload): one file each over CFDP class 2 (acknowledged,
   # lost data is sent again), PDUs in CCSDS packets over UDP to the Yamcs cfdp-in link and back from its cfdp-out
   # link. The entity IDs and APID must match the CfdpService and links of the Yamcs etc/yamcs.workshop.yaml
@@ -27,6 +27,6 @@ instance_conf:
   cfdp_local_entity_id: 2 # the rover
   cfdp_remote_entity_id: 1 # Yamcs
   cfdp_max_pdu_size: 4096
-  cfdp_bitrate: 8_000_000
+  cfdp_bitrate: 8_000_000 #TODO @Louis, what value should we choose here as per PIONEER, or what was used for Pragyaan?
   # Base of the image URLs Yamcs sets (url_full_nginx), read by the Yamcs MDB generator
   url_full_nginx: "https://workshop.jaops.com/yamcs" #workshop husky
