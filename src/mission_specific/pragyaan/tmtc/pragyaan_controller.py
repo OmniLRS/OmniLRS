@@ -92,7 +92,7 @@ class PragyaanController(YamcsTMTC):
             "admin_battery_percentage": (self._commander.handle_battery_perc_change, ["battery_percentage"]),
             "admin_water_detection": (self._commander.set_is_near_water, ["trigger_water_detection"]),
             "admin_inject_fault": (self._commander.inject_fault, []),
-            "admin_teleport_rover": (partial(self._queue_command, self._commander.teleport_rover), ["x", "y"]),
+            "admin_teleport_rover": (partial(self._queue_command, self._commander.teleport_rover), ["x", "y", "yaw"]),
             "admin_reset_demo": (partial(self._queue_command, self._commander.reset_demo), []),
             "lander_camera_capture_high": (self._commander.handle_lander_camera_capture, []),
         }

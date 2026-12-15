@@ -65,13 +65,14 @@ class PragyaanCommander:
     # Teleport and demo reset edit the articulation, the stage and the onboard models: PragyaanController queues them
     # for the simulation loop, which runs them between physics steps with the environment controller.
 
-    def teleport_rover(self, environment, x: float, y: float) -> None:
+    def teleport_rover(self, environment, x: float, y: float, yaw: float) -> None:
         """Move the rover to (x, y) m from the lander, along the world axes, at the spawn height above the terrain,
-        upright with its current heading, and stop it: the drive is cancelled and every velocity is zero.
-        (0, 0) restores the spawn pose; any other destination within TELEPORT_LANDER_KEEP_OUT of the lander is refused."""
+        upright with a heading of yaw degrees about the world z axis (0 along +x, positive counterclockwise), and stop
+        it: the drive is cancelled and every velocity is zero. (0, 0) restores the spawn pose and ignores yaw; any other
+        destination within TELEPORT_LANDER_KEEP_OUT of the lander is refused."""
         destination = (x, y)
-        if not all(isfinite(value) for value in destination):
-            raise ValueError("Teleport coordinates must be finite")
+        if not all(isfinite(value) for value in (x, y, yaw)):
+            raise ValueError("Teleport coordinates and yaw must be finite")
         if destination != (0.0, 0.0) and hypot(x, y) < self.TELEPORT_LANDER_KEEP_OUT:
             raise ValueError(
                 f"Teleport destination {destination} is within {self.TELEPORT_LANDER_KEEP_OUT} m of the lander"
@@ -88,10 +89,8 @@ class PragyaanCommander:
             spawn = self._robot.reset_position
             clearance = spawn[2] - environment.get_terrain_height((spawn[0], spawn[1]))
             world_position = [*world_xy, environment.get_terrain_height(world_xy) + clearance]
-            # Keep the heading (yaw about the world z axis) and drop roll and pitch, so the rover lands on its wheels.
-            _, orientation = self._robot.get_pose()
-            yaw = Rotation.from_quat(orientation).as_euler("ZYX")[0]
-            self._robot.teleport(world_position, Rotation.from_euler("z", yaw).as_quat())
+            # Yaw only, with no roll or pitch, so the rover lands on its wheels.
+            self._robot.teleport(world_position, Rotation.from_euler("z", yaw, degrees=True).as_quat())
         self._robot.control.zero_joint_velocities()
         self._robot.control.apply_pending()
 
