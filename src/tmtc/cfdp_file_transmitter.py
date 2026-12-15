@@ -1,6 +1,6 @@
 """Images as files over CFDP (CCSDS File Delivery Protocol, CCSDS 727.0-B), class 2, on their own Yamcs links.
 
-Every image but the streaming ones (on-command, depth, lander, monitoring, payload) is sent as one CFDP transaction to
+Every image but the streaming ones (on-command, depth, lander, payload) is sent as one CFDP transaction to
 the CfdpService of Yamcs (yamcs-mission-control-pragyaan, etc/yamcs.workshop.yaml), with cfdp-py as the source entity.
 Class 2 (acknowledged): Yamcs acknowledges the EOF, requests lost file data with NAKs and ends the transaction with a
 Finished PDU telling whether the file is complete, which this side acknowledges. The destination file name is

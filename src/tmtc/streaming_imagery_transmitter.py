@@ -17,7 +17,8 @@ Images wait in a queue of at most `max_queued_images`; an image that does not fi
 
 The image number is the one of the bucket object name (<bucket>_<number:04d>.png). Yamcs (StreamingImageryService,
 yamcs-mission-control-pragyaan) reassembles the fragments of an image, stores it in the camera's streaming bucket and
-sets its metadata parameters (number, name, url_*); an image with a missing fragment is dropped there.
+sets its metadata parameters (number, name, url_*); an image with missing fragments is stored there
+with what arrived.
 
 Standard library only, so it runs without Isaac Sim.
 """
