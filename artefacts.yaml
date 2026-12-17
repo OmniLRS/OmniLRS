@@ -1,4 +1,4 @@
-project: artefacts/omni-dev
+project: omnilrs/omni-tests
 version: 0.1.0
 
 jobs:
