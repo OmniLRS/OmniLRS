@@ -138,6 +138,11 @@ class YamcsTMTC(ABC):
         Controllers whose command handlers edit the physics or the scene queue those commands and run them here (see
         PragyaanController). Controllers without such commands, like HuskyController, keep this empty default."""
 
+    def apply_simulation_control(self, simulation) -> None:
+        """Hook where controllers pause or resume the simulation (see PragyaanController). The Yamcs simulation loop
+        calls it at the start of every iteration, even while paused: otherwise a resume command would never run.
+        Controllers without such commands, like HuskyController, keep this empty default."""
+
     @abstractmethod
     def start_transmitting_data(self):
         """Start streaming data from the robot to Yamcs."""
