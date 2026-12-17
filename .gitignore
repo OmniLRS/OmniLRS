@@ -36,3 +36,4 @@ test/ci_artefacts/*.log
 test/ci_artefacts/*.mp4
 test/ci_artefacts/*.webm
 assets/**/*.candidate.usd
+.venv/
