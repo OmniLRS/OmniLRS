@@ -42,11 +42,11 @@ class PayloadHandler:
         self._APXS_HEIGHT = payload_conf["apxs"]["resolution"][1]
         self._images_handler.add_bucket(role=self.APXS_ROLE, bucket_conf=payload_conf["apxs"]["bucket"])
 
-    def snap_apxs(self, apxs_power_state: PowerState = PowerState.OFF):
+    def snap_apxs(self, apxs_power_state: PowerState = PowerState.OFF, *, no_data: bool = False):
         APXS_COUNT = self._images_handler.image_count(self.APXS_ROLE)
         text_to_write = f"{self._apxs_conf['bucket']['name']}_{APXS_COUNT}"
 
-        if APXS_COUNT == 0:
+        if no_data or APXS_COUNT == 0:
             apxs_background_path = os.path.join(self._apxs_conf["samples_dir"], self._apxs_conf["no_data"])
         elif APXS_COUNT > 0 and apxs_power_state == PowerState.ON:
             apxs_background_path = os.path.join(self._apxs_conf["samples_dir"], self._apxs_conf["measurement"])

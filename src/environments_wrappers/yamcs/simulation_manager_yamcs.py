@@ -224,6 +224,9 @@ class Yamcs_SimulationManager:
         try:
             while self.simulation_app.is_running():
                 self.rate.reset()
+                # Apply the pause and resume commands. Keep this outside the is_playing() block below: that block is
+                # skipped while paused, so a resume would never be read and the simulation would stay paused.
+                self.TMTC.apply_simulation_control(self.sim)
                 self.sim.step()
 
                 if self.sim.is_playing():
@@ -245,6 +248,9 @@ class Yamcs_SimulationManager:
                         # Must happen before EC.update(), because LargeScale calls robot.get_pose().
                         if self.RM.robot is not None:
                             self.RM.robot.update_articulation_api()
+                            if self.RM.robot.is_articulation_api_ready():
+                                self.RM.robot.capture_spawn_joint_positions()
+                                self.TMTC.apply_queued_commands(self.EC)
                         self.EC.update()
                         video.update()
 

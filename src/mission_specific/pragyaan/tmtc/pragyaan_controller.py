@@ -2,6 +2,9 @@ __author__ = "Aleksa Stanivuk"
 __maintainer__ = "Louis Burtz"
 __email__ = "ljburtz@jaops.com"
 
+import logging
+from functools import partial
+from queue import Empty, SimpleQueue
 
 from src.mission_specific.pragyaan.tmtc.camera_handler import PragyaanCameraHandler
 from src.mission_specific.pragyaan.tmtc.commander import PragyaanCommander
@@ -9,6 +12,8 @@ from src.mission_specific.pragyaan.tmtc.enums import STREAMING_FIELDS
 from src.mission_specific.pragyaan.tmtc.payload_handler import PayloadHandler
 from src.mission_specific.pragyaan.tmtc.transmitter import PragyaanTransmitter
 from src.tmtc.yamcs_TMTC import YamcsTMTC
+
+logger = logging.getLogger(__name__)
 
 
 class PragyaanController(YamcsTMTC):
@@ -31,9 +36,18 @@ class PragyaanController(YamcsTMTC):
     """
 
     CAMERA_STREAMING_FIELDS = STREAMING_FIELDS
+    # Choices of the action argument of the admin_control_simulation command.
+    SIMULATION_ACTIONS = ("PAUSE", "RESUME")
 
     def __init__(self, yamcs_instance_conf, yamcs_conf, robot_name, robot_RG, robot):
         super().__init__(yamcs_instance_conf, yamcs_conf, robot_name, robot_RG, robot)
+        # Commands waiting for the simulation loop, as (handler, args): added by _queue_command() from the TC listener
+        # thread, run in arrival order by apply_queued_commands().
+        self._queued_commands = SimpleQueue()
+        # Pause and resume requests ("PAUSE" or "RESUME") waiting for the simulation loop: added by
+        # _request_simulation_action() from the TC listener thread, applied in arrival order by
+        # apply_simulation_control().
+        self._simulation_actions = SimpleQueue()
         self._intervals = yamcs_conf["intervals"]
         self._payload_handler: PayloadHandler = PayloadHandler(self._images_handler, self._yamcs_conf["payload"])
         self._camera_handler = PragyaanCameraHandler(
@@ -84,8 +98,65 @@ class PragyaanController(YamcsTMTC):
             "admin_battery_percentage": (self._commander.handle_battery_perc_change, ["battery_percentage"]),
             "admin_water_detection": (self._commander.set_is_near_water, ["trigger_water_detection"]),
             "admin_inject_fault": (self._commander.inject_fault, []),
+            "admin_teleport_rover": (partial(self._queue_command, self._commander.teleport_rover), ["x", "y", "yaw"]),
+            "admin_reset_demo": (partial(self._queue_command, self._commander.reset_demo), []),
+            "admin_control_simulation": (self._request_simulation_action, ["action"]),
             "lander_camera_capture_high": (self._commander.handle_lander_camera_capture, []),
         }
+
+    def _queue_command(self, handler, *args) -> None:
+        """Queue a command handler for the simulation loop. Called from the Yamcs TC listener thread.
+
+        These handlers edit the articulation, the stage or the onboard models, so they must run on the simulation
+        thread between physics steps: PhysX ignores or rejects articulation writes during sim.step(), the stage must
+        not change during a step, and the telemetry intervals that read the onboard models run on that thread.
+        apply_queued_commands() later calls handler(environment, *args)."""
+        self._queued_commands.put((handler, args))
+
+    def apply_queued_commands(self, environment) -> None:
+        """Run the queued command handlers in arrival order, with the environment controller. Called by the simulation
+        loop after sim.step() and update_articulation_api(), between physics steps.
+
+        A handler that raises (a teleport inside the lander keep-out, a demo reset before the spawn joints are
+        sampled) is logged and skipped: the simulation loop catches no exceptions, so one would stop the simulator."""
+        while True:
+            try:
+                handler, args = self._queued_commands.get_nowait()
+            except Empty:
+                return
+            try:
+                handler(environment, *args)
+            except Exception:
+                logger.exception("Yamcs command failed: %s", handler)
+
+    def _request_simulation_action(self, action: str) -> None:
+        """Queue a pause or resume of the simulation for the simulation loop. Called from the Yamcs TC listener thread.
+
+        The timeline is driven only from the simulation thread, between app updates. These requests have their own
+        queue because the command queue is run only while the simulation plays, so a resume queued there would never
+        run."""
+        if action not in self.SIMULATION_ACTIONS:
+            raise ValueError(f"Unknown simulation action {action!r}; expected one of {self.SIMULATION_ACTIONS}")
+        self._simulation_actions.put(action)
+
+    def apply_simulation_control(self, simulation) -> None:
+        """Apply the queued pause and resume requests in arrival order. Called by the simulation loop at the start of
+        every iteration, even while paused.
+
+        A pause freezes the timeline: physics, the queued commands, the stellar engine and the telemetry intervals
+        (timed on the timeline) stop, and a resume continues them from where they were. Commands that change the
+        onboard state directly, like go_nogo, still apply while paused."""
+        while True:
+            try:
+                action = self._simulation_actions.get_nowait()
+            except Empty:
+                return
+            if action == "PAUSE" and simulation.is_playing():
+                logger.info("Yamcs command: pausing the simulation")
+                simulation.pause()
+            elif action == "RESUME" and not simulation.is_playing():
+                logger.info("Yamcs command: resuming the simulation")
+                simulation.play()
 
     "Creates intervals for automatic transmission of rover's parameters to yamcs"
 

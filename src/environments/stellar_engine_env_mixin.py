@@ -134,6 +134,15 @@ class StellarEngineEnvMixin:
         if self.enable_stellar_engine:
             self.SE.set_time(time)
 
+    def reset_stellar_engine(self) -> None:
+        """
+        Returns the stellar engine to its start date and sets the sun and earth poses of that date now.
+        """
+
+        if self.enable_stellar_engine:
+            self.SE.reset_time()
+            self.update_stellar_engine()
+
     def set_time_scale(self, scale: float = 1.0) -> None:
         """
         Sets the time scale of the stellar engine.

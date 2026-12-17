@@ -59,6 +59,7 @@ class PragyaanCameraHandler:
         compression_conf = dict(compression_conf)
         # Use the same nominal rate as the transmission scheduler.
         compression_conf["fps"] = 1 / streaming_interval
+        self._compression_conf = compression_conf
         # One model per streaming (rgba) camera
         self._compression_models: dict[str, CameraCompressionModel] = {}
         for camera_name in cameras_of_type(robot.cameras, "rgba"):
@@ -67,6 +68,11 @@ class PragyaanCameraHandler:
             self._compression_models[camera_name] = model
         self._initialize_lander_cam(lander_camera_conf)
         self._initialize_monitoring_cam()
+
+    def reset_compression(self) -> None:
+        """Restore the streaming settings and clear codec state between demos."""
+        for model in self._compression_models.values():
+            model.initialize(**self._compression_conf)
 
     def _initialize_lander_cam(self, lander_camera_conf) -> None:
         if lander_camera_conf is None:
@@ -172,12 +178,12 @@ class PragyaanCameraHandler:
             return
         self._images_handler.save_camera_image(camera_view, camera_name=camera_name, kind=kind)
 
-    def transmit_no_data_images(self):
+    def transmit_no_data_images(self, *, include_monitoring: bool = True):
         """Upload the no-data image to the rover camera, lander and monitoring buckets, each at the resolution of its
-        images."""
+        images. A demo reset passes include_monitoring=False: the monitoring camera keeps streaming the scene."""
         self._images_handler.snap_no_data_camera_images(KIND_RESOLUTION)
         for role, sensor in (("lander", self._lander_cam), ("monitoring", self._monitoring_cam)):
-            if sensor is not None:
+            if sensor is not None and (include_monitoring or role != "monitoring"):
                 height, width = sensor.resolution
                 self._images_handler.snap_no_data_image(role, (width, height))
 
