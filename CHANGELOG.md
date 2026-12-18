@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-[WIP]
+## [4.0.0] - 2026-12-18
 
 > **Breaking:** migrated to Isaac Sim 6.2 (from 5.0). See [docs/migration_plan_6.2.md](docs/migration_plan_6.2.md).
 >   - Python 3.12, numpy 2.3.1, numba 0.63, SciPy 1.17, Warp 1.17 (versions pinned by the Isaac Sim 6.2 wheels).
@@ -38,6 +38,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Yamcs sanity flat area tests, before the other joint tests. The test starts the rover at (22, 13), a flat area of the workshop terrain (`cfg/robot/pragyaan.yaml` keeps its spawn, which is on a 3° slope): `test_start_pose_is_flat` (roll and pitch of 2° or less at rest), `test_drive_forward` and `test_drive_backward` (2 m at 0.2 m/s, back to the spawn), `test_spot_turn_left` and `test_spot_turn_right` (90° at 8°/s, back to the start heading). They compare the wheel encoders, the distance, the heading, the turn angle, the gyroscope rate and the IMU orientation with the ground truth pose. They print every measurement before they fail.
 - Video of every sanity test scenario (`OMNILRS_ROBOT_VIDEO`, `src/environments_wrappers/robot_video_recorder.py`, in Yamcs, ROS 2 and Zenoh modes): a top view and a side view of the robot, with the current test, the last Yamcs commands (Yamcs mode) and the commanded and measured wheel speeds. Each scenario writes `rover_<scenario>.mp4` next to its logs: in `test/ci_artefacts/`, or in the Artefacts upload folder in CI.
 - Zenoh simulation control keys `OmniLRS/sim/play`, `OmniLRS/sim/pause` and `OmniLRS/sim/stop` (any payload). A pause keeps the simulation state; a stop then play restarts from the initial state (environment and robot reset). `OmniLRS/sim/is_running` now also reports `is_playing`.
+- Zenoh mode (`mode=Zenoh`): publishes camera, IMU, joint and ground truth pose telemetry and receives joint commands, for Lunaryard, Lunalab and LargeScale (pixi tasks `zenoh_lunaryard`, `zenoh_lab`, `zenoh_largescale`).
+- Segmentation dataset generation in SDG mode (`mode=SDG dataset=default` or `dataset=moonseg`), with post-processing tools that do not need Isaac Sim in `scripts/sdg_dataset/`. See [docs/sdg_dataset.md](docs/sdg_dataset.md).
+- Pragyaan admin commands in Yamcs mode: `admin_teleport_rover`, `admin_reset_demo` and `admin_control_simulation` (pause / resume) recover a demo without restarting Isaac Sim.
+- Simulated lossy H.264 link for the Pragyaan camera streaming (`camera_compression` in `cfg/controller/pragyaan-controller.yaml`), with bandwidth and packet loss telemetry and the `set_camera_streaming_params` command.
+- Invisible boundary walls keep the rovers on the Lunaryard terrain (`boundary_walls_enabled`, default true; `boundary_walls_visible` shows them for debugging).
+- Optional cache of the generated LargeScale high resolution DEM (`large_scale_terrain.terrain_cache_dir`, default off): about 2.5 s instead of 104 s at the next start on the same terrain, for about 2 GB of disk per terrain.
+- Infinite PBR regolith materials that reduce the visible texture tiling in LargeScale and the Lunaryard workshop environments, and visual-matching benchmarks in `benchmarks/`.
+- ispace ULTRA lander model as a static asset (`cfg/static_assets/ispace_ultra.yaml`).
+- Artefacts CI runs the ROS2, Yamcs and Zenoh sanity tests in simulation on each push to `main`, unless the merged PR has the `skip-artefacts` label.
+- Pull request checks that `pixi.lock` is up to date and that the CI base image version is raised when `assets/` or `pixi.lock` change.
 
 ### Changed
 
@@ -63,6 +73,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - IMU roll, pitch and yaw follow REP-103: yaw, then pitch, then roll about the rover axes. This applies to the Yamcs `/Rover/imu_orientation` of Pragyaan and Husky and to the Zenoh orientation. Before, roll and pitch were angles about the world axes with inverted signs. If the rover did not face along x, they were wrong.
 - OmniLRS sends the IMU values without conversion, in SI units. The Yamcs `/Rover/imu_orientation` of Pragyaan and Husky is in rad (previously deg). `/Rover/imu_gyroscope` stays in rad/s, and the MDBs now declare rad/s (previously deg/s). The Yamcs MDBs derive `/Rover/imu_orientation_deg` and `/Rover/imu_gyroscope_deg` in deg and deg/s. The Zenoh IMU key `orientation_rpy_deg` is now `orientation_rpy_rad`, in rad.
 - Pragyaan left and right rockers, bogies and wheels are symmetric about the plane of base_link. The pivots and axles moved by 6 mm or less, and the left meshes are the mirrored right meshes.
+- LargeScale computes the fine clipmap heights on the GPU (`geo_cm_fine_acceleration_mode: gpu` in `largescale.yaml`, about 2 GB more VRAM) and builds the collider topology only once (about 23 ms instead of 960 ms per collider).
+- LargeScale cold start is more than 2 minutes shorter: the mesh backbone is converted to numpy inside numba.
+- LargeScale `crater_gen_padding` is removed (delete it from custom configs), and `crater_gen_radius` can not be larger than `block_size`.
+- The Pragyaan neutron count telemetry has its own interval (`intervals.neutron_count`, default 2 s), separate from the camera streaming.
+- `.mdl` material files are stored in git instead of git LFS. If your branch adds or changes one, run `git add --renormalize .` after you merge `main`.
+- The glibc 2.35 requirement moved to the pixi platform declaration, which removes the pixi deprecation warning.
 
 ### Removed
 
@@ -89,6 +105,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When the scene loads, OmniLRS applies the Lunalab keys `projector_position`, `projector_orientation` (x, y, z, w), `projector_on` and `ceiling_lights_on`. They had no effect. If a key is not set, the Lunalab USD keeps its state.
 - ROS2 mode: if the `ROS_DOMAIN_ID` environment variable is not set, OmniLRS sets it to `ROS_DOMAIN_ID` of `cfg/mode/ROS2.yaml` before Isaac Sim starts. Before, the key had no effect.
 - The odometry and drive graphs of the EX1 USD (`ex1/ex1_spheres.usd`) use ROS 2 domain 0, like its clock graph and the other robots. If the `ROS_DOMAIN_ID` environment variable was not set, they used domain 81.
+- LargeScale craters are no longer cut at the edges of the high resolution terrain blocks.
+- LargeScale `gpu` clipmap mode no longer crashes at startup or shows outdated terrain after the rover enters a new block.
+- LargeScale regolith texture renders in the real-time renderer (`rendering=ray_tracing`), not only in path tracing.
+- LargeScale clipmap shaders no longer rely on the return value of Warp `atomic_min` / `atomic_max`, which is the old value in recent Warp versions.
+- SDG mode: instance masks no longer overwrite the semantic masks (they are written to `<camera>_instance_segmentation/`), and the saved intrinsics use the configured camera resolution instead of 1280x720.
+- Isaac Sim no longer crashes at startup on a clean pixi install without `libGLU` (`libglu` is now a pixi dependency).
 
 See also the [Roadmap and Milestones tracking](https://github.com/orgs/OmniLRS/projects/1)
 
@@ -159,6 +181,7 @@ See also the [Roadmap and Milestones tracking](https://github.com/orgs/OmniLRS/p
 - Terrain deformation engine (wheel traces).
 - Docker images, SpaceROS demo, and documentation/wiki.
 
-[Unreleased]: https://github.com/OmniLRS/OmniLRS/compare/v3.0.0...HEAD
+[Unreleased]: https://github.com/OmniLRS/OmniLRS/compare/v4.0.0...HEAD
+[4.0.0]: https://github.com/OmniLRS/OmniLRS/compare/v3.0.0...v4.0.0
 [3.0.0]: https://github.com/OmniLRS/OmniLRS/compare/v2.5...v3.0.0
 [2.5.0]: https://github.com/OmniLRS/OmniLRS/releases/tag/v2.5
